@@ -1,0 +1,24 @@
+name: lidar-3dep
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python>=3.10
+  - gdal
+  - pdal
+  - python-pdal
+  - richdem
+  - geopandas
+  - shapely
+  - pyproj
+  - rasterio
+  - rioxarray
+  - xarray
+  - numpy
+  - ipyleaflet
+  - ipywidgets
+  - notebook
+  - matplotlib
+  - requests
+  - pytest
+  - pip

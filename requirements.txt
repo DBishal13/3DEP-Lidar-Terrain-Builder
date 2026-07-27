@@ -1,0 +1,15 @@
+# Pip-installable subset only. GDAL, PDAL, and RichDEM need system/conda
+# builds (see environment.yml) -- they are NOT reliably pip-installable,
+# especially on Windows. Use this file only for the parts of `pipeline/`
+# that don't touch those three (pipeline.geometry, pipeline.dataset_lookup,
+# pipeline.config), e.g. for running the test suite.
+geopandas
+shapely
+pyproj
+requests
+rasterio
+numpy
+ipyleaflet
+ipywidgets
+matplotlib
+pytest
