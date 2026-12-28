@@ -89,6 +89,7 @@ input[type="range"] { width: 100%; height: 2.75rem; margin: 0; cursor: pointer; 
 .datum text { font: 600 11px "Overpass Variable", sans-serif; fill: var(--ink); }
 figcaption { font-size: .92rem; color: var(--soft); margin-top: .3rem; }
 .interval { display: grid; grid-template-columns: repeat(4, 1fr); }
+.three { grid-template-columns: repeat(3, 1fr); }
 .interval legend { padding: 0; margin-bottom: .4rem; }
 .interval span { display: grid; place-items: center; min-height: 2.75rem; padding-top: .15rem; border: 1.5px solid var(--ink); margin-right: -1.5px; cursor: pointer; }
 .interval input { position: absolute; opacity: 0; }

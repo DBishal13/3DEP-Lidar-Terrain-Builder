@@ -24,7 +24,8 @@ export function createMap(el, { onPick }) {
   const map = L.map(el, { zoomControl: false, preferCanvas: true, minZoom: 5, maxZoom: 21, zoomSnap: 0.25 }).fitBounds(FLORIDA, { padding: [16, 16] });
   map.attributionControl.setPrefix(false);
   L.control.zoom({ position: "topright" }).addTo(map);
-  L.tileLayer(`${TILES}/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}`, { minZoom: CLOSE, maxNativeZoom: 16, maxZoom: 21, attribution: credit }).addTo(map);
+  const tileUrl = (kind) => `${TILES}/${kind === "photo" ? "USGSImageryOnly" : "USGSTopo"}/MapServer/tile/{z}/{y}/{x}`;
+  const tiles = L.tileLayer(tileUrl("streets"), { minZoom: CLOSE, maxNativeZoom: 16, maxZoom: 21, attribution: credit }).addTo(map);
   // From far out, the bundled county outlines are the map. Photos take over close in.
   const chart = L.layerGroup(counties.map((c) =>
     L.polygon(c.polygons.map((p) => p.map((ring) => ring.map(([x, y]) => [y, x]))), { color: "#a98c45", weight: 1, fillColor: "#f3dc93", fillOpacity: 1, interactive: false })));
@@ -80,6 +81,10 @@ export function createMap(el, { onPick }) {
         sets[isIndex(level, interval) ? "index" : "minor"].push(points.map(([x, y]) => { const [lon, lat] = toLonLat(zone, x, y); return [lat, lon]; }));
       L.polyline(sets.minor, { renderer, color: "#8a5a1e", weight: 0.9, opacity: 0.75, interactive: false, smoothFactor: 0.7 }).addTo(lines);
       L.polyline(sets.index, { renderer, color: "#6b410e", weight: 2, interactive: false, smoothFactor: 0.7 }).addTo(lines);
+    },
+    setBackground(kind) {
+      if (kind === "none") return void tiles.remove();
+      tiles.setUrl(tileUrl(kind)).addTo(map);
     },
     clear() { map.fitBounds(FLORIDA, { padding: [16, 16] }); overlay?.remove(); overlay = null; lines.clearLayers(); box.setLatLngs([]); pin.remove(); },
   };

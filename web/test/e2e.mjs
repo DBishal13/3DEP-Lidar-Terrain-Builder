@@ -12,6 +12,7 @@ const server = await preview({ preview: { port: 4179 }, logLevel: "error" });
 const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"], executablePath: process.env.CHROME_PATH || undefined });
 const maker = await browser.newPage(); // a stand-in aerial photo: green lots, grey streets
 const photo = await maker.evaluate(() => { const c = Object.assign(document.createElement("canvas"), { width: 600, height: 600 }), g = c.getContext("2d"); g.fillStyle = "#6f8f58"; g.fillRect(0, 0, 600, 600); for (let i = 0; i < 400; i++) { g.fillStyle = ["#50703f", "#c9c4b8", "#8a5f4c", "#86a56b"][i % 4]; g.fillRect((i * 97) % 600, (i * 193) % 600, 22, 16); } return c.toDataURL().split(",")[1]; });
+const streets = await maker.evaluate(() => { const c = Object.assign(document.createElement("canvas"), { width: 1000, height: 1000 }), g = c.getContext("2d"); g.fillStyle = "#f4f2ee"; g.fillRect(0, 0, 1000, 1000); g.fillStyle = "#bfdcf2"; g.fillRect(800, 0, 200, 1000); g.strokeStyle = "#b9a9a0"; g.lineWidth = 6; for (let i = 0; i <= 1000; i += 100) { g.strokeRect(i, -9, 0, 1020); g.strokeRect(-9, i, 1020, 0); } g.fillStyle = "#333"; g.font = "22px sans-serif"; for (let i = 0; i < 10; i++) g.fillText("TEST ST " + i, 120, i * 100 + 40); return c.toDataURL().split(",")[1]; });
 await maker.close();
 let failures = 0;
 const check = (ok, what) => { console.log(ok ? "ok  " : "FAIL", what); if (!ok) failures++; };
@@ -20,7 +21,8 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
   const ctx = await browser.newContext({ viewport, hasTouch: name === "phone", isMobile: name === "phone", deviceScaleFactor: name === "phone" ? 2 : 1 });
   const page = await ctx.newPage(), errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  let calls = 0, down = false;
+  let calls = 0, down = false, noMap = false;
+  const asked = [];
   await page.route(/^https:/, async (route) => {
     const u = new URL(route.request().url());
     if (u.host.startsWith("geocoding")) {
@@ -33,6 +35,10 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
       const n = +u.searchParams.get("size").split(",")[0];
       const m = fakeGround(n, 3).map((v) => (v * 1200) / 3937);
       return route.fulfill({ contentType: "image/tiff", headers: { "access-control-allow-origin": "*" }, body: Buffer.from(toGeoTiff(m, n, { x0: 0, y1: 0, cell: 3 }, 2236)) });
+    }
+    if (u.host.startsWith("basemap") && u.pathname.endsWith("/export")) {
+      asked.push(u.searchParams.get("bbox"));
+      return route.fulfill(noMap ? { status: 503 } : { contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: Buffer.from(streets, "base64") });
     }
     if (u.host.startsWith("imagery")) {
       const svg = Buffer.from(photo, "base64");
@@ -93,6 +99,14 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
   await page.check("#show-photo"); await page.waitForTimeout(600);
   await page.evaluate(() => scrollTo(0, 0)); await shot("8-photo");
   check(await page.isChecked("#show-photo"), `${name}: photo drapes over the ground`);
+  const [x0, , x1] = asked[0].split(",").map(Number);
+  check(asked.length === 1 && x1 - x0 === 7500, `${name}: the surrounding map covers five site-widths`);
+  await page.uncheck("#show-photo");
+  await page.click("[name=around][value=none] + span"); await page.waitForTimeout(200);
+  noMap = true; await page.click("[name=around][value=photo] + span"); await page.waitForTimeout(700);
+  await page.evaluate(() => scrollTo(0, 0)); await shot("8b-around-photo");
+  await page.click("[name=around][value=streets] + span"); await page.waitForTimeout(700);
+  check(await page.isHidden("#problem"), `${name}: background switches without reloading`);
   await page.click("[data-tool=drop]");
   await page.click("#storm"); await page.waitForTimeout(700);
   await page.evaluate(() => scrollTo(0, 0)); await shot("9-storm");
