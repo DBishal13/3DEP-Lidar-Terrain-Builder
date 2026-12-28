@@ -1,8 +1,6 @@
-"""Job configuration schema shared by the CLI and the web UI's generated script.
+"""Job configuration schema for the raw-lidar command line.
 
-The web UI (``docs/``) builds a JSON object matching this schema client-side
-and embeds it in the downloadable script; :func:`JobConfig.from_dict`
-validates it before :mod:`pipeline.cli` runs anything.
+Jobs are plain JSON; :func:`JobConfig.from_dict` validates one before :mod:`pipeline.cli` runs anything.
 """
 
 from __future__ import annotations
@@ -33,8 +31,7 @@ class JobConfig:
     datasets: list[str] = field(default_factory=list)
     filter_noise: bool = True
     reclassify_ground: bool = False
-    output_crs: int = 3857
-    state_plane_epsg: int | None = None
+    output_crs: int | None = None  # None = the local NAD83 UTM zone
     contour_intervals: list[float] = field(default_factory=lambda: [1, 5])
     contour_units: str = "feet"
     fill_voids: bool = True
@@ -70,6 +67,11 @@ class JobConfig:
         if dem_resolution_units not in VALID_UNITS:
             raise ValueError(f"dem_resolution_units must be one of {sorted(VALID_UNITS)}")
 
+        if data.get("output_crs") is not None:
+            from .geometry import metres_per_unit
+
+            metres_per_unit(data["output_crs"])  # rejects lon/lat and Web Mercator
+
         known_fields = {f for f in cls.__dataclass_fields__}
         filtered = {k: v for k, v in data.items() if k in known_fields}
         return cls(**filtered)
@@ -87,7 +89,6 @@ class JobConfig:
             "filter_noise": self.filter_noise,
             "reclassify_ground": self.reclassify_ground,
             "output_crs": self.output_crs,
-            "state_plane_epsg": self.state_plane_epsg,
             "contour_intervals": self.contour_intervals,
             "contour_units": self.contour_units,
             "fill_voids": self.fill_voids,

@@ -21,13 +21,14 @@ def build_pointcloud_pipeline(
     filter_noise: bool = True,
     reclassify: bool = False,
     save_point_cloud: bool = True,
-    out_crs: int = 3857,
+    out_crs: int = 26917,
+    ground_crs: int = 26917,
     pc_out_name: str = "pointcloud",
     pc_out_type: str = "laz",
     requests_per_reader: int = 3,
 ) -> dict:
     """Build a PDAL pipeline dict that reads one or more EPT datasets clipped
-    to ``extent_wkt`` (a WKT polygon in the same CRS as ``out_crs``).
+    to ``extent_wkt``, a WKT polygon in EPSG:3857 (the CRS of the USGS EPT data).
     """
     readers = [
         {
@@ -47,9 +48,11 @@ def build_pointcloud_pipeline(
         pipeline["pipeline"].append({"type": "filters.range", "limits": "Classification![18:18]"})
 
     if reclassify:
+        # SMRF compares horizontal and vertical distance, so classify in a
+        # metre-based CRS (elevations are metres) before the final reprojection.
+        pipeline["pipeline"].append({"type": "filters.reprojection", "out_srs": f"EPSG:{ground_crs}"})
         pipeline["pipeline"].append({"type": "filters.assign", "value": "Classification = 0"})
         pipeline["pipeline"].append({"type": "filters.smrf"})
-        pipeline["pipeline"].append({"type": "filters.range", "limits": "Classification[2:2]"})
 
     pipeline["pipeline"].append({"type": "filters.reprojection", "out_srs": f"EPSG:{out_crs}"})
 
@@ -81,7 +84,8 @@ def build_dem_pipeline(
     filter_noise: bool = True,
     reclassify: bool = False,
     save_point_cloud: bool = False,
-    out_crs: int = 3857,
+    out_crs: int = 26917,
+    ground_crs: int = 26917,
     pc_out_name: str = "pointcloud",
     pc_out_type: str = "laz",
     grid_method: Optional[str] = None,
@@ -111,6 +115,7 @@ def build_dem_pipeline(
         reclassify=reclassify,
         save_point_cloud=save_point_cloud,
         out_crs=out_crs,
+        ground_crs=ground_crs,
         pc_out_name=pc_out_name,
         pc_out_type=pc_out_type,
     )
