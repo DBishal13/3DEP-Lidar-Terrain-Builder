@@ -4,7 +4,7 @@ import { createMap } from "./map.js";
 import { findAddress } from "./geocode.js";
 import { fetchGround, planGrid } from "./engine/dem.js";
 import { countyAt, toLonLat, toPlane, ZONES } from "./engine/zones.js";
-import { fetchPhoto } from "./engine/photo.js";
+import { AROUND, fetchAround, fetchPhoto } from "./engine/photo.js";
 import { isIndex } from "./export/dxf.js";
 import { drape, paintGround, WET_FT, withWater } from "./paint.js";
 
@@ -119,6 +119,7 @@ $("build").addEventListener("click", async () => {
     stage("result");
     view.fit();
     setTool("drop");
+    setAround();
     if (scene) { setView("3d"); scene.enter(); } else { $("views").hidden = true; setView("map"); }
     $("panel").scrollTop = 0;
     $("site-name").focus({ preventScroll: true });
@@ -229,6 +230,22 @@ async function togglePhoto() {
   dress();
   paintMap();
 }
+/** The neighbourhood behind the model, and the matching tiles on the flat map. */
+async function setAround() {
+  const kind = document.querySelector("[name=around]:checked").value, m = model;
+  view.setBackground(kind);
+  if (!scene) return;
+  if (kind === "none") return scene.setAround(null);
+  m.around ??= {};
+  try {
+    const image = await (m.around[kind] ??= fetchAround(kind, m.frame, m.n, ZONES[site.zone].epsg));
+    if (m === model && document.querySelector("[name=around]:checked").value === kind) { scene.setAround(image, AROUND); problem(); }
+  } catch (err) {
+    delete m.around[kind];
+    if (m === model) problem(err.message);
+  }
+}
+document.querySelectorAll("[name=around]").forEach((r) => r.addEventListener("change", setAround));
 function stretch() {
   $("stretch-out").textContent = +$("stretch").value === 1 ? "True to scale" : `${$("stretch").value} times`;
   scene?.setStretch(+$("stretch").value);
@@ -333,7 +350,7 @@ $("rain").addEventListener("input", () => { stopStorm(); redrawRain(); });
 $("runoff").addEventListener("change", redrawRain);
 document.querySelectorAll("[name=interval]").forEach((r) => r.addEventListener("change", redrawContours));
 $("show-photo").addEventListener("change", togglePhoto);
-$("restart").addEventListener("click", () => { stopStorm(); closeSection(); scene?.stop(); $("scene").hidden = true; view.clear(); model = null; problem(); stage("find"); $("address").value = ""; $("address").focus({ preventScroll: true }); });
+$("restart").addEventListener("click", () => { stopStorm(); closeSection(); scene?.stop(); $("scene").hidden = true; document.querySelector("[name=around][value=streets]").checked = true; view.setBackground("streets"); view.clear(); model = null; problem(); stage("find"); $("address").value = ""; $("address").focus({ preventScroll: true }); });
 
 // Point at (or tap) the ground to read it.
 function read(e) {

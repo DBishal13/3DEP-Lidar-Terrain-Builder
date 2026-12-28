@@ -85,12 +85,18 @@
           <label><input type="radio" name="interval" value="2"><span>2 ft</span></label>
           <label><input type="radio" name="interval" value="5"><span>5 ft</span></label>
         </fieldset>
+        <fieldset class="interval three">
+          <legend>Map around the site</legend>
+          <label><input type="radio" name="around" value="streets" checked><span>Streets</span></label>
+          <label><input type="radio" name="around" value="photo"><span>Photo</span></label>
+          <label><input type="radio" name="around" value="none"><span>None</span></label>
+        </fieldset>
         <div id="stretch-row">
           <label for="stretch">Height stretch <output id="stretch-out" for="stretch"></output></label>
           <input id="stretch" type="range" min="1" max="30" step="1" value="10">
           <p class="hint">Florida is flat. Stretching the heights makes slopes easier to see. The numbers don't change.</p>
         </div>
-        <label class="check"><input id="show-photo" type="checkbox"> Lay the aerial photo over the ground</label>
+        <label class="check"><input id="show-photo" type="checkbox"> Lay the aerial photo over the site</label>
 
         <h3>Download</h3>
         <div class="files">

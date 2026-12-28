@@ -88,6 +88,22 @@ export function createScene(host, { onHover, onTap }) {
          }`,
     { side: THREE.DoubleSide, transparent: top });
 
+  // The neighbourhood lies flat at the site's lowest ground and fades out at its edges.
+  const around = { uMap: { value: null }, uReach: { value: 5 }, uOn: { value: 0 } };
+  const land = new THREE.Mesh(new THREE.PlaneGeometry(S, S).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    uniforms: around, transparent: true,
+    vertexShader: `varying vec2 vUv; void main() { vUv = vec2(uv.x, 1. - uv.y); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+    fragmentShader: `uniform sampler2D uMap; uniform float uReach, uOn; varying vec2 vUv;
+      void main() {
+        vec3 c = mix(texture2D(uMap, vUv).rgb, vec3(1.), .12);
+        vec2 p = (vUv - .5) * uReach, off = max(abs(p) - .5, 0.);
+        c *= 1. - .42 * exp(-length(off) * 26.);
+        gl_FragColor = vec4(c, uOn * (1. - smoothstep(.36, .5, length(vUv - .5))));
+      }`,
+  }));
+  land.position.y = -0.15; land.renderOrder = -1; land.visible = false; land.frustumCulled = false;
+  scene.add(land);
+
   const model = new THREE.Group(), marks = new THREE.Group(), drops = [];
   scene.add(model, marks);
   let site = null, stretch = 1, picked = null, alive = false, dirty = true, tweens = new Set(), raining = null, hasWater = false;
@@ -254,6 +270,7 @@ export function createScene(host, { onHover, onTap }) {
       uniforms.uTo.value = texture(new Float32Array(n * n), n);
       uniforms.uTexel.value = 1 / n;
       hasWater = false;
+      api.setAround(null);
       const top = new THREE.PlaneGeometry(S, S, seg, seg).rotateX(-Math.PI / 2), uv = top.attributes.uv;
       for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i)); // row 0 of the data is north
       const pos = [], uvs = [], rise = [], index = [];
@@ -300,6 +317,23 @@ export function createScene(host, { onHover, onTap }) {
       uniforms.uPicture.value = t;
       uniforms.uShade.value = isPhoto ? 0.8 : 0;
       dirty = true;
+    },
+    /** image: north-up square, `reach` site-widths across. null takes it away. */
+    setAround(image, reach) {
+      around.uMap.value?.dispose();
+      around.uMap.value = null;
+      land.visible = !!image;
+      dirty = true;
+      if (!image) return;
+      const c = document.createElement("canvas");
+      c.width = image.width; c.height = image.height;
+      c.getContext("2d").drawImage(image, 0, 0);
+      const t = new THREE.CanvasTexture(c);
+      t.flipY = false; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      around.uMap.value = t;
+      around.uReach.value = reach;
+      land.scale.set(reach, 1, reach);
+      tween(500, (k) => (around.uOn.value = k));
     },
     setDepth(depth, ms = 220) {
       const { n } = site;
