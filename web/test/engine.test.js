@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { fromArrayBuffer } from "geotiff";
-import { prepare, simulate } from "../src/engine/ponding.js";
+import { prepare, simulate, trace } from "../src/engine/ponding.js";
 import { contours, smooth, tidy } from "../src/engine/contours.js";
 import { countyAt, toLonLat, toPlane, ZONES } from "../src/engine/zones.js";
 import { exportUrl, planGrid } from "../src/engine/dem.js";
@@ -22,6 +22,30 @@ describe("ponding matches the original Python model", () => {
       let worst = 0;
       run.depth.forEach((d, i) => { worst = Math.max(worst, Math.abs(d - r.depth[i])); });
       expect(worst).toBeLessThan(1e-5);
+    }
+  });
+});
+
+describe("following a drop", () => {
+  // A slope falling east with a pit in the middle row.
+  const cols = 60, rows = 21, z = new Float64Array(rows * cols);
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) z[r * cols + c] = 10 - 0.05 * c + 0.02 * Math.abs(r - 10) - Math.max(0, 1 - Math.hypot(r - 10, c - 30) / 5);
+  const s = prepare(z, rows, cols, 1), start = 10 * cols + 3;
+  test("it stops at the bottom of a low spot that has room", () => {
+    const t = trace(s, start, simulate(s, 0.0001).spilling);
+    expect(t.end).toBe("pool"); expect(t.cells.at(-1)).toBe(10 * cols + 30);
+    t.cells.slice(1).forEach((c, i) => expect(z[c]).toBeLessThan(z[t.cells[i]]));
+  });
+  test("it carries on over the lip once that spot is full", () => {
+    const t = trace(s, start, simulate(s, 5).spilling);
+    expect(t).toMatchObject({ end: "away", spills: 1 }); expect(t.cells.at(-1) % cols).toBe(cols - 1);
+  });
+  test("every start on rough ground reaches an end without jumping", () => {
+    const n = 150, g = fakeGround(n, 9), q = prepare(g, n, n, 9, 0.1), run = simulate(q, 0.8, 0.6);
+    for (let i = 0; i < n * n; i += 97) {
+      const t = trace(q, i, run.spilling);
+      expect(t.cells.length).toBeLessThan(n * n);
+      t.cells.slice(1).forEach((c, k) => { const p = t.cells[k]; expect(Math.max(Math.abs((c % n) - (p % n)), Math.abs(((c / n) | 0) - ((p / n) | 0)))).toBeLessThanOrEqual(1); });
     }
   });
 });

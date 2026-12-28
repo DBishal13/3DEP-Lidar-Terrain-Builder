@@ -12,7 +12,21 @@
 <body data-stage="find">
   <main>
     <div id="map" aria-label="Site map"></div>
-    <output id="readout" hidden></output>
+    <div id="scene" hidden></div>
+    <div id="views" class="segments" role="group" aria-label="View" data-on="result">
+      <button type="button" data-view="3d" aria-pressed="true">3D</button><button type="button" data-view="map" aria-pressed="false">Map</button>
+    </div>
+    <div id="deck" data-on="result">
+      <p id="readout" role="status"></p>
+      <figure id="section" hidden>
+        <figcaption id="section-note"></figcaption>
+        <button type="button" id="section-close" class="quiet">Close</button>
+        <svg id="section-chart" viewBox="0 0 640 170" preserveAspectRatio="none" role="img" aria-label="Ground and water along the line"></svg>
+      </figure>
+      <div id="tools" class="segments" role="group" aria-label="What a tap does">
+        <button type="button" data-tool="drop" aria-pressed="true">Drop water</button><button type="button" data-tool="section" aria-pressed="false">Cut a section</button><button type="button" id="home">Reset view</button>
+      </div>
+    </div>
     <div id="busy" role="status" hidden><span></span></div>
 
     <section id="panel" aria-label="Site tools">
@@ -48,7 +62,8 @@
 
         <div class="rain">
           <label for="rain">Rain <output id="rain-out" for="rain"></output></label>
-          <input id="rain" type="range" min="0" max="20" step="0.5" value="0">
+          <input id="rain" type="range" min="0" max="20" step="0.1" value="0">
+          <button type="button" id="storm">Play the storm</button>
           <label for="runoff">Ground cover</label>
           <select id="runoff">
             <option value="0.3">Mostly open, 30% runs off</option>
@@ -70,7 +85,12 @@
           <label><input type="radio" name="interval" value="2"><span>2 ft</span></label>
           <label><input type="radio" name="interval" value="5"><span>5 ft</span></label>
         </fieldset>
-        <label class="check"><input id="show-photo" type="checkbox"> Show aerial photo under contours</label>
+        <div id="stretch-row">
+          <label for="stretch">Height stretch <output id="stretch-out" for="stretch"></output></label>
+          <input id="stretch" type="range" min="1" max="30" step="1" value="10">
+          <p class="hint">Florida is flat. Stretching the heights makes slopes easier to see. The numbers don't change.</p>
+        </div>
+        <label class="check"><input id="show-photo" type="checkbox"> Lay the aerial photo over the ground</label>
 
         <h3>Download</h3>
         <div class="files">

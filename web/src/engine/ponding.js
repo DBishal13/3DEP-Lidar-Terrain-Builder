@@ -175,7 +175,7 @@ export function prepare(z, rows, cols, cell, minDepth = 0) {
     group.forEach((i, k) => { sum += z[i]; cum[start[d] + k] = sum; capacity[d] += (filled[i] - z[i]) * area; });
   }
 
-  return { z, filled, rows, cols, area, validCells, nDep, catchment, spillTo, order: upstreamFirst(spillTo, nDep), start, cells, cum, capacity };
+  return { parent, lab, term, firstCell, surface, z, filled, rows, cols, area, validCells, nDep, catchment, spillTo, order: upstreamFirst(spillTo, nDep), start, cells, cum, capacity };
 }
 
 function upstreamFirst(spillTo, n) {
@@ -201,11 +201,12 @@ export function simulate(s, rain, runoff = 1) {
   const eff = rain * runoff;
   const received = Float64Array.from(s.catchment, (c) => c * eff * s.area);
   let offGrid = received[0], storedTotal = 0;
+  const spilling = new Uint8Array(s.nDep + 1);
   const depth = new Float32Array(s.z.length);
   for (const d of s.order) {
     const stored = Math.min(received[d], s.capacity[d]);
     const excess = received[d] - stored;
-    if (excess > 0) { if (s.spillTo[d]) received[s.spillTo[d]] += excess; else offGrid += excess; }
+    if (excess > 0) { spilling[d] = 1; if (s.spillTo[d]) received[s.spillTo[d]] += excess; else offGrid += excess; }
     storedTotal += stored;
     if (stored <= 0) continue;
     const a = s.start[d], b = s.start[d + 1];
@@ -226,5 +227,43 @@ export function simulate(s, rain, runoff = 1) {
       depth[s.cells[k]] = h;
     }
   }
-  return { depth, stored: storedTotal, offGrid, rainVolume: s.validCells * eff * s.area };
+  return { depth, spilling, stored: storedTotal, offGrid, rainVolume: s.validCells * eff * s.area };
+}
+
+/** Follow one drop from a cell: downhill to a low spot, and on over its lip if
+ *  that spot is overflowing. Returns the cells crossed and how it ends. */
+export function trace(s, start, spilling) {
+  const cells = [start], { rows, cols } = s;
+  const lower = (j, height) => {
+    const r = (j / cols) | 0, c = j - r * cols, h = height(j);
+    let best = 0, next = -1;
+    for (let k = 0; k < 8; k++) {
+      const rr = r + DR[k], cc = c + DC[k];
+      if (rr < 0 || cc < 0 || rr >= rows || cc >= cols) continue;
+      const q = rr * cols + cc, d = (h - height(q)) / DIST[k];
+      if (d > best) { best = d; next = q; }
+    }
+    return next;
+  };
+  let j = start, spills = 0;
+  for (let guard = 0; guard < rows * cols; guard++) {
+    const d = s.lab[j];
+    if (!d) {
+      const next = lower(j, s.surface);
+      j = next >= 0 ? next : s.parent[j];
+      if (j < 0) return { cells, end: "away", spills };
+      cells.push(j);
+      continue;
+    }
+    for (let next; (next = lower(j, (i) => s.z[i])) >= 0 && s.lab[next] === d; ) cells.push((j = next));
+    if (!spilling?.[d]) return { cells, end: "pool", spills };
+    // Out the way the flood came in, until the ground falls away elsewhere.
+    spills++;
+    for (j = s.parent[j]; j >= 0; j = s.parent[j]) {
+      cells.push(j);
+      if (s.lab[j] ? s.lab[j] !== d : s.term[j] !== d) break;
+    }
+    if (j < 0) return { cells, end: "away", spills };
+  }
+  return { cells, end: "pool", spills };
 }

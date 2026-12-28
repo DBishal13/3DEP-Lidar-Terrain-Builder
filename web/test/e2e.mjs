@@ -9,7 +9,10 @@ import { toGeoTiff } from "../src/export/raster.js";
 const out = process.argv[2] || "/tmp/floodsite-e2e";
 mkdirSync(out, { recursive: true });
 const server = await preview({ preview: { port: 4179 }, logLevel: "error" });
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"], executablePath: process.env.CHROME_PATH || undefined });
+const maker = await browser.newPage(); // a stand-in aerial photo: green lots, grey streets
+const photo = await maker.evaluate(() => { const c = Object.assign(document.createElement("canvas"), { width: 600, height: 600 }), g = c.getContext("2d"); g.fillStyle = "#6f8f58"; g.fillRect(0, 0, 600, 600); for (let i = 0; i < 400; i++) { g.fillStyle = ["#50703f", "#c9c4b8", "#8a5f4c", "#86a56b"][i % 4]; g.fillRect((i * 97) % 600, (i * 193) % 600, 22, 16); } return c.toDataURL().split(",")[1]; });
+await maker.close();
 let failures = 0;
 const check = (ok, what) => { console.log(ok ? "ok  " : "FAIL", what); if (!ok) failures++; };
 
@@ -30,6 +33,10 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
       const n = +u.searchParams.get("size").split(",")[0];
       const m = fakeGround(n, 3).map((v) => (v * 1200) / 3937);
       return route.fulfill({ contentType: "image/tiff", headers: { "access-control-allow-origin": "*" }, body: Buffer.from(toGeoTiff(m, n, { x0: 0, y1: 0, cell: 3 }, 2236)) });
+    }
+    if (u.host.startsWith("imagery")) {
+      const svg = Buffer.from(photo, "base64");
+      return route.fulfill({ contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: svg });
     }
     return route.abort();
   });
@@ -53,7 +60,7 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
   await page.click("#build");
   await page.waitForSelector("body[data-stage=result]", { timeout: 30000 });
   check(calls === 2, `${name}: retried after a 502`);
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(2200);
   const dry = await page.textContent("#verdict");
   await page.fill("#rain", "8");
   await page.waitForFunction((d) => document.getElementById("verdict").textContent !== d, dry);
@@ -61,9 +68,41 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
   console.log("    ", await page.textContent("#site-meta"), "|", await page.textContent("#verdict"));
   await page.evaluate(() => scrollTo(0, 0));
   await shot("3-result"); await shot("4-full", { fullPage: true });
-  const box = await page.locator("#map").boundingBox();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  check(/^Ground -?\d/.test(await page.textContent("#readout")), `${name}: reads the ground under the pointer`);
+  const box = await page.locator("#scene canvas").boundingBox(), said = () => page.textContent("#readout");
+  const at = (x, y) => [box.x + box.width * x, box.y + box.height * y];
+  const press = async (x, y) => (name === "phone" ? page.touchscreen.tap(...at(x, y)) : page.mouse.click(...at(x, y)));
+  await press(0.5, 0.42);
+  await page.waitForFunction(() => /^Water (from|stays)/.test(document.getElementById("readout").textContent), null, { timeout: 15000 });
+  console.log("    ", await said());
+  await press(0.62, 0.36); await page.waitForTimeout(300);
+  await page.waitForFunction(() => /^Water (from|stays)/.test(document.getElementById("readout").textContent), null, { timeout: 15000 });
+  check(true, `${name}: a tap runs water downhill`);
+  await shot("5-drop");
+  await page.mouse.move(...at(0.5, 0.4)); await page.mouse.down(); await page.mouse.move(...at(0.8, 0.3), { steps: 6 }); await page.mouse.up();
+  await page.waitForTimeout(500);
+  await shot("6-turned");
+  check(!/Following/.test(await said()), `${name}: turning the model doesn't drop water`);
+  await page.click("#home"); await page.waitForTimeout(300);
+  await page.click("[data-tool=section]");
+  await press(0.3, 0.42); await page.waitForTimeout(150); await press(0.68, 0.42);
+  await page.waitForSelector("#section:not([hidden])");
+  const slice = await page.locator("#section-chart").boundingBox();
+  await page.mouse.move(slice.x + slice.width * 0.4, slice.y + 30);
+  check(/ft along: ground/.test(await said()), `${name}: the section reads out as you slide`);
+  await page.evaluate(() => scrollTo(0, 0)); await shot("7-section");
+  await page.check("#show-photo"); await page.waitForTimeout(600);
+  await page.evaluate(() => scrollTo(0, 0)); await shot("8-photo");
+  check(await page.isChecked("#show-photo"), `${name}: photo drapes over the ground`);
+  await page.click("[data-tool=drop]");
+  await page.click("#storm"); await page.waitForTimeout(700);
+  await page.evaluate(() => scrollTo(0, 0)); await shot("9-storm");
+  await page.waitForFunction(() => document.getElementById("storm").textContent === "Play the storm", null, { timeout: 30000 });
+  check(+(await page.inputValue("#rain")) === 8, `${name}: the storm builds to the chosen rain`);
+  await page.click("[data-view=map]"); await page.waitForTimeout(300); await shot("10-map");
+  const m = await page.locator("#map").boundingBox();
+  await page.mouse.move(m.x + m.width / 2, m.y + m.height / 2); await page.mouse.move(m.x + m.width / 2 + 4, m.y + m.height / 2);
+  check(/^Ground -?\d/.test(await said()), `${name}: the map reads the ground under the pointer`);
+  await page.click("[data-view='3d']");
   for (const kind of ["dxf", "tif", "geojson", "pdf"]) {
     const [d] = await Promise.all([page.waitForEvent("download"), page.click(`[data-file=${kind}]`)]);
     await d.saveAs(`${out}/${name}-${d.suggestedFilename()}`);

@@ -50,7 +50,6 @@ export function createMap(el, { onPick }) {
     },
     setPicking(on) { picking = on; on ? pin.dragging?.enable() : pin.dragging?.disable(); },
     fit() { map.fitBounds(box.getBounds(), { padding: [12, 12] }); },
-    showPhoto(on) { overlay?.setOpacity(on ? 0.35 : 1); },
     /** picture: site canvas in State Plane, row 0 north. Rotated by a hair to sit true on the map. */
     drawGround(picture, frame, size, zone) {
       const w = size * frame.cell, at = (x, y) => { const [lon, lat] = toLonLat(zone, x, y); return L.CRS.EPSG3857.project(L.latLng(lat, lon)); };
