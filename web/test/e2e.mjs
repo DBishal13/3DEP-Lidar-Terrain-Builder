@@ -53,6 +53,7 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
   await shot("1-find");
   const chart = await page.evaluate(() => { const c = document.querySelector("#map .leaflet-overlay-pane canvas"); return c ? c.getContext("2d").getImageData(0, 0, c.width, c.height).data.filter((v, i) => i % 4 === 3 && v).length : 0; });
   check(chart > 5000, `${name}: opens on a map of Florida`);
+  check(!(await page.isVisible("#deck")) && !(await page.isVisible("#views")), `${name}: model controls wait for a model`);
   await page.fill("#address", "nowhere"); await page.press("#address", "Enter");
   await page.waitForSelector("#problem:not([hidden])");
   check(/No match/.test(await page.textContent("#problem")), `${name}: unknown address explains itself`);

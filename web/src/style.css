@@ -56,7 +56,7 @@ h3 { font-size: 1.05rem; font-weight: 750; margin-bottom: -.4rem; }
 
 body[data-stage="find"] [data-on]:not([data-on~="find"]),
 body[data-stage="place"] [data-on]:not([data-on~="place"]),
-body[data-stage="result"] [data-on]:not([data-on~="result"]) { display: none; }
+body[data-stage="result"] [data-on]:not([data-on~="result"]) { display: none !important; }
 
 label, legend { font-weight: 650; display: block; }
 label output { font-weight: 800; float: right; font-variant-numeric: tabular-nums; }
