@@ -1,0 +1,28 @@
+{
+  "name": "floodsite-terrain",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:e2e": "node test/e2e.mjs",
+    "counties": "node scripts/build-counties.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/overpass": "^6.0.1",
+    "geotiff": "^3.0.5",
+    "jspdf": "^4.2.1",
+    "leaflet": "^1.9.4",
+    "proj4": "^2.23.1"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1",
+    "topojson-client": "^3.1.0",
+    "us-atlas": "^3.0.1",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

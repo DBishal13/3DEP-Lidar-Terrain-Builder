@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>FloodSite: Florida site terrain and ponding</title>
+  <meta name="description" content="Enter a Florida address to see the ground in one-foot contours, test where rain collects, and download CAD-ready files.">
+  <meta name="theme-color" content="#f3dc93">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23f3dc93'/%3E%3Cpath d='M0 19c5-5 9 3 16 0s10-5 16-1v14H0z' fill='%2364aed3'/%3E%3Cpath d='M0 19c5-5 9 3 16 0s10-5 16-1' fill='none' stroke='%23162936' stroke-width='2.5'/%3E%3C/svg%3E">
+  <script type="module" src="./src/main.js"></script>
+</head>
+<body data-stage="find">
+  <main>
+    <div id="map" aria-label="Site map"></div>
+    <output id="readout" hidden></output>
+    <div id="busy" role="status" hidden><span></span></div>
+
+    <section id="panel" aria-label="Site tools">
+      <header>
+        <p class="brand">FloodSite</p>
+        <button id="restart" type="button" class="quiet" data-on="place result">New site</button>
+      </header>
+
+      <div data-on="find place">
+        <h1>See where the water goes before you build.</h1>
+        <p class="lede">Get the ground around any Florida address in feet, put rain on it, and take the contours into CAD.</p>
+      </div>
+
+      <form id="find" data-on="find place">
+        <label for="address">Florida address or coordinates</label>
+        <div class="row">
+          <input id="address" name="address" type="text" autocomplete="street-address" enterkeyhint="search" required placeholder="401 Clematis St, West Palm Beach">
+          <button type="submit">Find</button>
+        </div>
+        <p class="hint">You can also tap the map.</p>
+      </form>
+
+      <div data-on="place">
+        <label for="side">Site size <output id="side-out" for="side"></output></label>
+        <input id="side" type="range" min="300" max="3000" step="150" value="900">
+        <p class="hint">Drag the pin or tap the map to move the site.</p>
+        <button id="build" type="button" class="primary">Show the ground</button>
+      </div>
+
+      <div data-on="result" class="result">
+        <h2 id="site-name" tabindex="-1"></h2>
+        <p id="site-meta" class="hint"></p>
+
+        <div class="rain">
+          <label for="rain">Rain <output id="rain-out" for="rain"></output></label>
+          <input id="rain" type="range" min="0" max="20" step="0.5" value="0">
+          <label for="runoff">Ground cover</label>
+          <select id="runoff">
+            <option value="0.3">Mostly open, 30% runs off</option>
+            <option value="0.6" selected>Suburban lots, 60% runs off</option>
+            <option value="0.9">Mostly paved, 90% runs off</option>
+          </select>
+          <p id="verdict" aria-live="polite"></p>
+        </div>
+
+        <figure class="datum">
+          <svg id="profile" viewBox="0 0 320 96" role="img" aria-label="How much of the site sits at each elevation"></svg>
+          <figcaption id="profile-note"></figcaption>
+        </figure>
+
+        <fieldset class="interval">
+          <legend>Contour every</legend>
+          <label><input type="radio" name="interval" value="0.5"><span>6 in</span></label>
+          <label><input type="radio" name="interval" value="1" checked><span>1 ft</span></label>
+          <label><input type="radio" name="interval" value="2"><span>2 ft</span></label>
+          <label><input type="radio" name="interval" value="5"><span>5 ft</span></label>
+        </fieldset>
+        <label class="check"><input id="show-photo" type="checkbox"> Show aerial photo under contours</label>
+
+        <h3>Download</h3>
+        <div class="files">
+          <button type="button" data-file="dxf"><b>CAD contours</b><span>DXF, State Plane feet</span></button>
+          <button type="button" data-file="pdf"><b>Plan sheet</b><span>PDF, 11 x 17, to scale</span></button>
+          <button type="button" data-file="tif"><b>Ground surface</b><span>GeoTIFF, 3 ft grid</span></button>
+          <button type="button" data-file="geojson"><b>GIS contours</b><span>GeoJSON</span></button>
+        </div>
+      </div>
+
+      <p id="problem" role="alert" hidden></p>
+
+      <details>
+        <summary>What this can and can't tell you</summary>
+        <p>Ground comes from the USGS 3D Elevation Program, using the best data it holds for each place. Detail varies, and anything graded since the lidar flight won't show.</p>
+        <p>Ponding fills low spots with rain and lets the extra spill downhill. It leaves out storm drains, tides, storm surge and water soaking in over time. Existing lakes and canals are treated as ground at their surveyed water level.</p>
+        <p>Use it to screen and plan. It isn't a survey, a flood zone determination or an elevation certificate.</p>
+        <p>Address searches go to the US Census Bureau and site locations go to USGS. Everything else runs in your browser.</p>
+      </details>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,7 +1,7 @@
 """Derive terrain products (hillshade, slope, aspect, contours) from a DEM.
 
 Ports the raster-processing functions from
-``notebooks/Generate_DEM_Products.ipynb``. These need real GDAL/RichDEM
+``notebooks/Generate_DEM_Products.ipynb``. These need real GDAL
 bindings, so unlike :mod:`pipeline.geometry` and :mod:`pipeline.dataset_lookup`
 they are not covered by the pip-only unit tests -- they're exercised by
 actually running a generated job locally (see the top-level README).
@@ -45,54 +45,18 @@ def fill_voids_and_clip(
     return output_path
 
 
-def calculate_slope(
-    dem_path: str,
-    output_path: str,
-    cell_size: float | None = None,
-    units: str = "percentage",
-):
-    """Calculate slope from a DEM with RichDEM and save as GeoTIFF.
+def calculate_slope(dem_path: str, output_path: str, units: str = "percentage", metres_per_unit: float = 1.0):
+    """Slope raster from a DEM whose elevations are in metres.
 
-    ``units`` is either ``"percentage"`` or ``"degree"`` (passed through to
-    RichDEM's ``slope_percentage`` / ``slope_degrees`` attribute).
+    ``metres_per_unit`` is the size of one horizontal CRS unit (0.3048... for a
+    State Plane CRS in feet), so rise and run are compared in the same units.
     """
-    import richdem as rd
-    import rasterio
-    import rasterio.warp
-    from rasterio.enums import Resampling
-    import numpy as np
+    from osgeo import gdal
 
-    attrib = "slope_percentage" if units == "percentage" else "slope_degrees"
-    dem = rd.LoadGDAL(dem_path)
-    slope = rd.TerrainAttribute(dem, attrib=attrib)
-
-    with rasterio.open(dem_path) as src:
-        if not cell_size:
-            with rasterio.open(output_path, "w", **src.profile) as dst:
-                dst.write(np.array(slope), 1)
-            return output_path
-
-        transform = src.transform
-        new_transform = rasterio.Affine(cell_size, transform.b, transform.c, transform.d, -cell_size, transform.f)
-        new_width = int((src.bounds.right - src.bounds.left) / cell_size)
-        new_height = int((src.bounds.top - src.bounds.bottom) / cell_size)
-
-        slope_resampled = np.empty((new_height, new_width), dtype=np.float32)
-        rasterio.warp.reproject(
-            source=np.array(slope),
-            destination=slope_resampled,
-            src_transform=transform,
-            src_crs=src.crs,
-            dst_transform=new_transform,
-            dst_crs=src.crs,
-            resampling=Resampling.bilinear,
-        )
-
-        profile = src.profile
-        profile.update(dtype="float32", height=new_height, width=new_width, transform=new_transform)
-        with rasterio.open(output_path, "w", **profile) as dst:
-            dst.write(slope_resampled, 1)
-
+    gdal.DEMProcessing(
+        output_path, dem_path, "slope", scale=metres_per_unit, computeEdges=True,
+        slopeFormat="percent" if units == "percentage" else "degree",
+    )
     return output_path
 
 
@@ -102,13 +66,15 @@ def calculate_hillshade(
     azimuth: float = 315,
     altitude: float = 45,
     z_factor: float = 1,
+    metres_per_unit: float = 1.0,
 ):
     """Calculate a hillshade raster from a DEM using GDAL and save as GeoTIFF."""
     from osgeo import gdal
 
     dem_ds = gdal.Open(dem_path)
     hillshade_ds = gdal.DEMProcessing(
-        "", dem_ds, "hillshade", azimuth=azimuth, altitude=altitude, zFactor=z_factor, format="MEM"
+        "", dem_ds, "hillshade", azimuth=azimuth, altitude=altitude, zFactor=z_factor,
+        scale=metres_per_unit, format="MEM"
     )
     driver = gdal.GetDriverByName("GTiff")
     out_ds = driver.CreateCopy(output_path, hillshade_ds)

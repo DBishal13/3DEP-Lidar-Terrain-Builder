@@ -9,7 +9,7 @@ def test_from_dict_applies_defaults():
     job = JobConfig.from_dict({"aoi": AOI})
     assert job.products == ["dtm"]
     assert job.dataset_mode == "auto"
-    assert job.output_crs == 3857
+    assert job.output_crs is None
 
 
 def test_from_dict_requires_aoi():
@@ -35,6 +35,12 @@ def test_from_dict_accepts_manual_mode_with_datasets():
 def test_from_dict_rejects_bad_units():
     with pytest.raises(ValueError, match="contour_units"):
         JobConfig.from_dict({"aoi": AOI, "contour_units": "furlongs"})
+
+
+@pytest.mark.parametrize("epsg", [3857, 4326])
+def test_from_dict_rejects_crs_without_true_distances(epsg):
+    with pytest.raises(ValueError, match="ground distance"):
+        JobConfig.from_dict({"aoi": AOI, "output_crs": epsg})
 
 
 def test_to_dict_roundtrip():

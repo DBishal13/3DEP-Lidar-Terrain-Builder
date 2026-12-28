@@ -3,7 +3,7 @@
 Only depends on ``shapely``, ``pyproj``, and ``geopandas`` (all pip-installable
 without a system GDAL/PDAL install), so this module is safe to import and unit
 test in plain CI, unlike :mod:`pipeline.pdal_pipelines` or
-:mod:`pipeline.raster_products` which need real PDAL/GDAL/RichDEM bindings.
+:mod:`pipeline.raster_products` which need real PDAL/GDAL bindings.
 """
 
 from __future__ import annotations
@@ -108,3 +108,25 @@ def estimate_utm_epsg(lon: float, lat: float) -> int:
     if lat >= 0:
         return 32600 + zone
     return 32700 + zone
+
+
+def local_utm_epsg(aoi_gcs: BaseGeometry) -> int:
+    """EPSG code of the NAD83 UTM zone containing the AOI's centre."""
+    zone = int((aoi_gcs.centroid.x + 180) // 6) + 1
+    if not 1 <= zone <= 23:
+        raise ValueError("AOI is outside the NAD83 UTM zones (is it in longitude/latitude?)")
+    return 26900 + zone
+
+
+def metres_per_unit(epsg: int) -> float:
+    """Size in metres of one horizontal unit of a projected CRS.
+
+    Raises for geographic CRSs and Web Mercator: neither has true ground
+    distances, so cell sizes and slopes computed in them are wrong.
+    """
+    crs = pyproj.CRS.from_epsg(epsg)
+    if not crs.is_projected or epsg == WEB_MERCATOR_EPSG:
+        raise ValueError(
+            f"EPSG:{epsg} doesn't preserve ground distance. Use a State Plane or UTM code."
+        )
+    return crs.axis_info[0].unit_conversion_factor
