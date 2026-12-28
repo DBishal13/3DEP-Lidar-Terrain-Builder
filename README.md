@@ -4,6 +4,8 @@ Enter a Florida address and see the ground around it in feet, test where rain co
 
 Part of FloodSite, by Bishal Dhungana.
 
+The result opens as a 3D model you can turn. Tap it to follow a drop of water downhill, play a storm, cut a cross-section, or lay the aerial photo over the ground. A flat map view is one tap away, and is used on its own where WebGL isn't available.
+
 ## What you get
 
 | Download | Format | Details |
@@ -29,6 +31,7 @@ This is for screening and planning. It is not a survey, a flood zone determinati
 
 - `src/engine/dem.js` requests bare-earth ground from the USGS 3DEP image service, already in State Plane.
 - `src/engine/ponding.js` is a port of the rainfall ponding model in [surge-exposure](https://github.com/DBishal13/surge-exposure) (branch `add-rainfall-ponding`). Tests hold it to the Python output.
+- `src/scene.js` is the 3D model (three.js). `src/engine/photo.js` gets the USGS aerial photo.
 - `src/engine/contours.js` traces contours. `src/export/` writes the files.
 
 ```bash

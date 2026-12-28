@@ -24,7 +24,7 @@ export function createMap(el, { onPick }) {
   const map = L.map(el, { zoomControl: false, preferCanvas: true, minZoom: 5, maxZoom: 21, zoomSnap: 0.25 }).fitBounds(FLORIDA, { padding: [16, 16] });
   map.attributionControl.setPrefix(false);
   L.control.zoom({ position: "topright" }).addTo(map);
-  L.tileLayer(`${TILES}/USGSImageryTopo/MapServer/tile/{z}/{y}/{x}`, { minZoom: CLOSE, maxNativeZoom: 16, maxZoom: 21, attribution: credit }).addTo(map);
+  L.tileLayer(`${TILES}/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}`, { minZoom: CLOSE, maxNativeZoom: 16, maxZoom: 21, attribution: credit }).addTo(map);
   // From far out, the bundled county outlines are the map. Photos take over close in.
   const chart = L.layerGroup(counties.map((c) =>
     L.polygon(c.polygons.map((p) => p.map((ring) => ring.map(([x, y]) => [y, x]))), { color: "#a98c45", weight: 1, fillColor: "#f3dc93", fillOpacity: 1, interactive: false })));
@@ -50,7 +50,6 @@ export function createMap(el, { onPick }) {
     },
     setPicking(on) { picking = on; on ? pin.dragging?.enable() : pin.dragging?.disable(); },
     fit() { map.fitBounds(box.getBounds(), { padding: [12, 12] }); },
-    showPhoto(on) { overlay?.setOpacity(on ? 0.35 : 1); },
     /** picture: site canvas in State Plane, row 0 north. Rotated by a hair to sit true on the map. */
     drawGround(picture, frame, size, zone) {
       const w = size * frame.cell, at = (x, y) => { const [lon, lat] = toLonLat(zone, x, y); return L.CRS.EPSG3857.project(L.latLng(lat, lon)); };

@@ -1,9 +1,9 @@
 // Runs the slow parts off the main thread so the map stays responsive.
-import { prepare, simulate } from "./ponding.js";
+import { prepare, simulate, trace } from "./ponding.js";
 import { smooth, contours, tidy } from "./contours.js";
 
 const NOISE_FT = 0.1; // low spots shallower than this are lidar noise
-let state, site;
+let state, site, spilling = null;
 
 function cropped(z, g) {
   const n = g.siteSize, out = new Float32Array(n * n);
@@ -13,6 +13,7 @@ function cropped(z, g) {
 
 const jobs = {
   prepare({ z, grid }) {
+    spilling = null;
     state = prepare(z, grid.size, grid.size, grid.cell, NOISE_FT);
     const n = grid.siteSize;
     site = { grid, ground: cropped(z, grid), frame: { x0: grid.x0 + grid.pad * grid.cell, y1: grid.y1 - grid.pad * grid.cell, cell: grid.cell } };
@@ -24,7 +25,21 @@ const jobs = {
     return tidy(contours(site.smooth, n, n, site.frame, interval), 60);
   },
   rain({ inches, runoff }) {
-    return cropped(simulate(state, inches / 12, runoff).depth, site.grid);
+    const run = inches ? simulate(state, inches / 12, runoff) : null;
+    spilling = run?.spilling;
+    return run && cropped(run.depth, site.grid);
+  },
+  /** One drop, in site cells. Stops where the path leaves the site. */
+  drop({ c, r }) {
+    const { size, pad, siteSize } = site.grid;
+    const path = trace(state, (r + pad) * size + c + pad, spilling), points = [];
+    let end = path.end;
+    for (const i of path.cells) {
+      const rr = ((i / size) | 0) - pad, cc = (i % size) - pad;
+      if (rr < 0 || cc < 0 || rr >= siteSize || cc >= siteSize) { end = "away"; break; }
+      points.push([cc, rr]);
+    }
+    return { points, end, spills: path.spills };
   },
 };
 

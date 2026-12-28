@@ -32,6 +32,27 @@ export function paintGround(z, n, cell, low, high) {
   return out;
 }
 
+/** Contours drawn over a picture of the site, for draping on the 3D model. */
+export function drape(source, n, frame, lines, isIndex, px = 2048) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = px;
+  const g = canvas.getContext("2d"), k = px / (n * frame.cell);
+  g.imageSmoothingQuality = "high";
+  g.drawImage(source, 0, 0, px, px);
+  g.lineJoin = "round";
+  for (const index of [false, true]) {
+    g.beginPath();
+    for (const { level, points } of lines) {
+      if (isIndex(level) !== index) continue;
+      points.forEach(([x, y], i) => g[i ? "lineTo" : "moveTo"]((x - frame.x0) * k, (frame.y1 - y) * k));
+    }
+    g.strokeStyle = index ? "rgba(92,54,10,.95)" : "rgba(110,68,20,.6)";
+    g.lineWidth = (index ? 2.6 : 1.3) * (px / 1024);
+    g.stroke();
+  }
+  return canvas;
+}
+
 export function withWater(base, depth, n) {
   const px = base.slice();
   if (depth)
