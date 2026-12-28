@@ -21,7 +21,7 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
   const ctx = await browser.newContext({ viewport, hasTouch: name === "phone", isMobile: name === "phone", deviceScaleFactor: name === "phone" ? 2 : 1 });
   const page = await ctx.newPage(), errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  let calls = 0, down = false, noMap = false;
+  let calls = 0, down = false, noMap = false, backup = false;
   const asked = [];
   await page.route(/^https:/, async (route) => {
     const u = new URL(route.request().url());
@@ -38,9 +38,11 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
     }
     if (u.host.startsWith("basemap") && u.pathname.endsWith("/export")) {
       asked.push(u.searchParams.get("bbox"));
-      return route.fulfill(noMap ? { status: 503 } : { contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: Buffer.from(streets, "base64") });
+      backup ||= u.pathname.includes("USGSImageryOnly");
+      return route.fulfill({ contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: Buffer.from(streets, "base64") });
     }
     if (u.host.startsWith("imagery")) {
+      if (noMap) return route.fulfill({ status: 503 });
       const svg = Buffer.from(photo, "base64");
       return route.fulfill({ contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: svg });
     }
@@ -106,6 +108,7 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
   await page.click("[name=around][value=none] + span"); await page.waitForTimeout(200);
   noMap = true; await page.click("[name=around][value=photo] + span"); await page.waitForTimeout(700);
   await page.evaluate(() => scrollTo(0, 0)); await shot("8b-around-photo");
+  check(backup && (await page.isHidden("#problem")), `${name}: a backup photo steps in when the sharp one fails`);
   await page.click("[name=around][value=streets] + span"); await page.waitForTimeout(700);
   check(await page.isHidden("#problem"), `${name}: background switches without reloading`);
   await page.click("[data-tool=drop]");
