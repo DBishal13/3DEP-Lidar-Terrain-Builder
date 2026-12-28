@@ -24,7 +24,7 @@ export function createMap(el, { onPick }) {
   const map = L.map(el, { zoomControl: false, preferCanvas: true, minZoom: 5, maxZoom: 21, zoomSnap: 0.25 }).fitBounds(FLORIDA, { padding: [16, 16] });
   map.attributionControl.setPrefix(false);
   L.control.zoom({ position: "topright" }).addTo(map);
-  L.tileLayer(`${TILES}/USGSImageryTopo/MapServer/tile/{z}/{y}/{x}`, { minZoom: CLOSE, maxNativeZoom: 16, maxZoom: 21, attribution: credit }).addTo(map);
+  L.tileLayer(`${TILES}/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}`, { minZoom: CLOSE, maxNativeZoom: 16, maxZoom: 21, attribution: credit }).addTo(map);
   // From far out, the bundled county outlines are the map. Photos take over close in.
   const chart = L.layerGroup(counties.map((c) =>
     L.polygon(c.polygons.map((p) => p.map((ring) => ring.map(([x, y]) => [y, x]))), { color: "#a98c45", weight: 1, fillColor: "#f3dc93", fillOpacity: 1, interactive: false })));
