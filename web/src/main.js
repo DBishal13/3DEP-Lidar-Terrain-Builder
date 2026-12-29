@@ -141,7 +141,7 @@ $("follow").addEventListener("click", () => {
   told = false;
   $("follow").setAttribute("aria-pressed", "true");
   if (model) say("Finding where you are");
-  stopFollowing = follow(showMe, (err) => { if (err.code === 3 && told) return; unfollow(); problem(err.message); });
+  stopFollowing = follow(showMe, (err) => { if (told && err.code !== 1) return; /* a brief dropout: keep the last spot and wait */ unfollow(); problem(err.message); });
 });
 function showMe(p) {
   view.setMe(p);
