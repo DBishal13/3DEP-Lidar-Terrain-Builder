@@ -340,6 +340,28 @@ export function createScene(host, { onHover, onTap, onView }) {
       if (cell) me.position.copy(spot(...cell, 0));
       dirty = true;
     },
+    /** A still of the whole model from its opening angle, whatever the person is looking at. */
+    still(w = 1500, h = 820) {
+      const pos = camera.position.clone(), aim = controls.target.clone(), aspect = camera.aspect, ratio = renderer.getPixelRatio(), hid = [cursor.visible, me.visible];
+      cursor.visible = me.visible = false;
+      renderer.setPixelRatio(1); renderer.setSize(w, h, false);
+      camera.aspect = w / h; camera.updateProjectionMatrix();
+      controls.target.set(0, 1, 0);
+      camera.position.setFromSphericalCoords(178, 1, -0.5).add(controls.target);
+      camera.lookAt(controls.target);
+      const back = scene.background;
+      scene.background = new THREE.Color(0xe4f1f6);
+      renderer.render(scene, camera);
+      const c = document.createElement("canvas");
+      c.width = w; c.height = h;
+      c.getContext("2d").drawImage(canvas, 0, 0);
+      scene.background = back;
+      [cursor.visible, me.visible] = hid;
+      camera.position.copy(pos); controls.target.copy(aim); camera.aspect = aspect;
+      renderer.setPixelRatio(ratio);
+      resize(); camera.lookAt(aim); dirty = true;
+      return c;
+    },
     home() { view(1, -0.5, reach()); dirty = true; },
     setStretch(x) {
       stretch = x;

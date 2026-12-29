@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { preview } from "vite";
 import { fakeGround } from "./fixtures.js";
+import { NOAA } from "./noaa-sample.js";
 import { toGeoTiff } from "../src/export/raster.js";
 
 const out = process.argv[2] || "/tmp/floodsite-e2e";
@@ -22,7 +23,7 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
   const ctx = await browser.newContext({ viewport, hasTouch: name === "phone", isMobile: name === "phone", deviceScaleFactor: name === "phone" ? 2 : 1 });
   const page = await ctx.newPage(), errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  let calls = 0, down = false, noMap = false, backup = false, noLidar = false;
+  let calls = 0, down = false, noMap = false, backup = false, noLidar = false, noFema = false;
   const asked = [];
   await page.route(/^https:/, async (route) => {
     const u = new URL(route.request().url());
@@ -47,6 +48,17 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
       if (noLidar) return route.fulfill({ status: 503, headers: { "access-control-allow-origin": "*" } });
       return existsSync(f) ? route.fulfill({ headers: { "access-control-allow-origin": "*" }, body: readFileSync(f) }) : route.fulfill({ status: 404 });
     }
+    if (u.host.startsWith("hazards")) {
+      if (noFema) return route.fulfill({ status: 503, headers: { "access-control-allow-origin": "*" } });
+      const [a, b, c, d] = u.searchParams.get("geometry").split(",").map(Number), w = c - a, h = d - b;
+      const box = (l, t, r, e) => ({ rings: [[[a + w * l, d - h * t], [a + w * r, d - h * t], [a + w * r, d - h * e], [a + w * l, d - h * e], [a + w * l, d - h * t]]] });
+      const f = (FLD_ZONE, ZONE_SUBTY, STATIC_BFE, geometry) => ({ attributes: { FLD_ZONE, ZONE_SUBTY, STATIC_BFE, DEPTH: -9999, V_DATUM: STATIC_BFE > 0 ? "NAVD88" : "" }, geometry });
+      const json = u.pathname.includes("/3/")
+        ? { features: [{ attributes: { FIRM_PAN: "12099C0583G", EFF_DATE: 1734652800000 } }] }
+        : { features: [f("AE", "COASTAL FLOODPLAIN", 15, box(-0.2, -0.2, 0.62, 1.2)), f("X", "0.2 PCT ANNUAL CHANCE FLOOD HAZARD", -9999, box(0.62, -0.2, 0.75, 1.2)), f("X", "AREA OF MINIMAL FLOOD HAZARD", -9999, box(0.75, -0.2, 1.2, 1.2))] };
+      return route.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(json) });
+    }
+    if (u.host.startsWith("hdsc")) return route.fulfill({ contentType: "text/javascript", body: NOAA }); // no CORS header, so this takes the sandboxed route
     if (u.host.startsWith("imagery")) {
       if (noMap) return route.fulfill({ status: 503 });
       const svg = Buffer.from(photo, "base64");
@@ -122,6 +134,7 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
   await page.evaluate(() => scrollTo(0, 0)); await shot("9-storm");
   await page.waitForFunction(() => document.getElementById("storm").textContent === "Play the storm", null, { timeout: 30000 });
   check(+(await page.inputValue("#rain")) === 8, `${name}: the storm builds to the chosen rain`);
+  await page.emulateMedia({ reducedMotion: "reduce" }); // still water, so the rest runs quickly without a graphics card
   await page.click("[data-view=map]"); await page.waitForTimeout(300); await shot("10-map");
   const m = await page.locator("#map").boundingBox();
   await page.mouse.move(m.x + m.width / 2, m.y + m.height / 2); await page.mouse.move(m.x + m.width / 2 + 4, m.y + m.height / 2);
@@ -134,6 +147,25 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: no sideways scrolling`);
   const small = await page.$$eval("button, input, select, .interval span", (els) => els.filter((e) => { const r = e.getBoundingClientRect(); return r.width && getComputedStyle(e).opacity !== "0" && e.type !== "checkbox" && r.height < 43; }).map((e) => e.id || e.textContent));
   check(!small.length, `${name}: tap targets are big enough ${small}`);
+  // Flood zone, design storms and the site report
+  await page.waitForFunction(() => document.querySelectorAll("#storms button").length === 4, null, { timeout: 20000 });
+  check(/100-year16\.6 in/.test(await page.textContent("#storms")), `${name}: NOAA storms load through the locked-down frame`);
+  check(/^The pin is in Zone AE/.test(await page.textContent("#flood-head")), `${name}: names the flood zone`);
+  console.log("    ", await page.textContent("#flood-head"), await page.textContent("#flood-more"));
+  await page.click("#storms [data-years='100']"); await page.waitForFunction(() => /100-year/.test(document.getElementById("rain-out").textContent));
+  await page.waitForTimeout(300); console.log("    ", await page.textContent("#verdict"));
+  const under100 = await page.textContent("#verdict");
+  await page.locator(".flood").scrollIntoViewIfNeeded(); await shot("f-panel");
+  await page.click("#flood-show"); await page.waitForFunction(() => /FEMA's mapped/.test(document.getElementById("layer-note").textContent));
+  await page.click("#flood-level"); await page.waitForFunction(() => /^At FEMA's flood level/.test(document.getElementById("verdict").textContent));
+  await page.waitForTimeout(700); await page.evaluate(() => scrollTo(0, 0)); await shot("f-level");
+  await page.click("#storms [data-years='100']"); await page.waitForFunction((t) => document.getElementById("verdict").textContent === t, under100);
+  check((await page.getAttribute("#flood-level", "aria-pressed")) === "false", `${name}: picking a storm drains FEMA's level`);
+  const [rep] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.click("#report")]);
+  await rep.saveAs(`${out}/${name}-report.pdf`);
+  check((await page.textContent("#verdict")) === under100 && (await page.isEnabled("#report")), `${name}: the report leaves the model alone`);
+  await page.click("[name=layer][value=ground] + span"); await page.waitForTimeout(600);
+
   // North arrow, scale and current location
   const turned = () => page.evaluate(() => parseFloat(document.querySelector("#compass svg").style.rotate));
   const barFt = () => page.evaluate(() => { const [t, u] = document.getElementById("scale-text").textContent.replace(",", "").split(" "); return [parseFloat(t) * (u === "mi" ? 5280 : 1), document.querySelector("#scale-bar i").getBoundingClientRect().width]; });
@@ -168,7 +200,11 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
   };
   const built = async () => { await page.click("#build"); await page.waitForSelector("body[data-stage=result]", { timeout: 60000 }); await page.waitForTimeout(1800); };
   const layer = async (k) => { await page.click(`[name=layer][value=${k}] + span`); await page.waitForFunction((v) => document.getElementById("layer-note").textContent.startsWith(v), { slope: "How steep", aspect: "Which way", shade: "The ground lit", surface: "Everything", height: "How far", points: "The laser", ground: "Bare" }[k], { timeout: 60000 }); await page.waitForTimeout(1300); await page.evaluate(() => scrollTo(0, 0)); };
-  await start(300); await built();
+  noFema = true; await start(300); await built();
+  await page.waitForSelector("#flood-retry:not([hidden])", { timeout: 30000 });
+  check(/didn't load/.test(await page.textContent("#flood-head")), `${name}: a FEMA outage isn't shown as no risk`);
+  const [thin] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.click("#report")]); await thin.saveAs(`${out}/${name}-report-nofema.pdf`);
+  noFema = false; await page.click("#flood-retry"); await page.waitForFunction(() => /^The pin is in/.test(document.getElementById("flood-head").textContent)); check(true, `${name}: and can be tried again`);
   check(/^2019/.test(await page.$eval("#survey", (s) => s.selectedOptions[0].text)), `${name}: picks the newest full survey`);
   for (const k of ["slope", "aspect", "shade"]) { await layer(k); await shot(`l-${k}`); }
   noLidar = true; await page.click("[name=layer][value=surface] + span");

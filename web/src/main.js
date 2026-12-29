@@ -6,11 +6,14 @@ import { fetchGround, planGrid } from "./engine/dem.js";
 import { countyAt, toLonLat, toPlane, ZONES } from "./engine/zones.js";
 import { AROUND, fetchAround, fetchPhoto } from "./engine/photo.js";
 import { isIndex } from "./export/dxf.js";
-import { maskOf, readBoundary } from "./boundary.js";
+import { cellsIn, maskOf, readBoundary } from "./boundary.js";
+import { fetchZones, onGrid } from "./flood/fema.js";
+import { floodWords, fullBy, groundWords, stormWords } from "./flood/findings.js";
+import { fetchStorms } from "./flood/storms.js";
 import { showBearings } from "./bearings.js";
 import { follow, whereAmI } from "./locate.js";
 import { surveysFor } from "./lidar/surveys.js";
-import { drape, KINDS, paintGround, paintLayer, WET_FT, withWater } from "./paint.js";
+import { drape, KINDS, paintGround, paintLayer, paintZones, WET_FT, withWater, zoneColor } from "./paint.js";
 
 const $ = (id) => document.getElementById(id);
 const worker = new Worker(new URL("./engine/worker.js", import.meta.url), { type: "module" });
@@ -225,6 +228,8 @@ $("build").addEventListener("click", async () => {
     setTool("drop");
     listSurveys();
     showLayer();
+    findFlood();
+    findStorms();
     setAround();
     if (scene) { setView("3d"); scene.enter(); } else { $("views").hidden = true; setView("map"); }
     $("panel").scrollTop = 0;
@@ -249,10 +254,14 @@ async function redrawRain() {
   raining = true;
   do {
     rainAgain = false;
-    const inches = +$("rain").value, runoff = +$("runoff").value;
-    $("rain-out").textContent = inches ? `${inches} inches` : "None";
-    const depth = inches ? await run("rain", { inches, runoff }) : null;
-    Object.assign(model, { depth, inches, runoff });
+    const inches = +$("rain").value, runoff = +$("runoff").value, m = model, level = m.toLevel;
+    const known = m.storms?.find((s) => Math.abs(s.inches - inches) < 0.051);
+    $("rain-out").textContent = inches ? `${known ? known.inches : inches} inches${known ? `, ${known.years}-year` : ""}` : "None";
+    document.querySelectorAll("#storms button").forEach((b) => b.setAttribute("aria-pressed", !!inches && +b.dataset.years === known?.years));
+    $("flood-level").setAttribute("aria-pressed", !!level);
+    const rained = await run("rain", { inches, runoff }), depth = level ? m.flood.water : rained;
+    if (m !== model) { raining = false; return; }
+    Object.assign(m, { depth, inches, runoff });
     paintMap();
     scene?.setDepth(depth, storm ? 90 : 220);
     if (cut.b) drawSection();
@@ -261,8 +270,9 @@ async function redrawRain() {
   raining = false;
 }
 
-function summarise() {
-  const { depth, inches, n, frame, ground, heights } = model;
+/** How much of the site is under water in a depth grid, how deep, and how deep near the pin. */
+function measure(depth) {
+  const { n, frame, heights } = model;
   let wet = 0, deepest = 0, atPin = 0;
   if (depth) {
     const [px, py] = toPlane(site.zone, site.lon, site.lat), pc = (px - frame.x0) / frame.cell, pr = (frame.y1 - py) / frame.cell, R = 50 / frame.cell;
@@ -274,8 +284,18 @@ function summarise() {
       if (d > atPin && Math.hypot((i % n) + 0.5 - pc, Math.floor(i / n) + 0.5 - pr) <= R) atPin = d;
     }
   }
-  Object.assign(model, { wetAcres: acres(wet * frame.cell ** 2), wetShare: wet / heights.length, deepest, atPin });
+  return { wetAcres: acres(wet * frame.cell ** 2), wetShare: wet / heights.length, deepest, atPin };
+}
+
+function summarise() {
+  const { depth, inches, ground } = model, { deepest, atPin, wetShare: wet } = Object.assign(model, measure(depth));
   const deep = (ft) => (ft < 1 ? `${Math.max(1, Math.round(ft * 12))} in` : `${ft.toFixed(1)} ft`);
+  if (model.toLevel) {
+    $("verdict").textContent = wet
+      ? `At FEMA's flood level, water covers ${Math.max(1, Math.round(wet * 100))}% of the site, up to ${deep(deepest)} deep. ${atPin ? `Within 50 ft of the pin it reaches ${deep(atPin)}.` : "The ground within 50 ft of the pin stays dry."}`
+      : "All the ground here is above FEMA's flood level.";
+    return drawProfile(ground, depth);
+  }
   $("verdict").textContent = !inches
     ? "Move the slider to see where rain collects."
     : !wet
@@ -332,16 +352,91 @@ const NOTES = {
   ground: "Bare earth, with buildings and trees removed. Green is low, gold is high.",
   slope: "How steep the ground is, as percent rise.",
   aspect: "Which way the ground faces, which is the way it drains.",
+  zones: "FEMA's mapped flood zones.",
   shade: "The ground lit from the north-west.",
   surface: "Everything the laser hit first, including roofs and treetops.",
   height: "How far each roof or tree stands above the ground.",
   points: "The laser returns themselves, colored by what the surveyors labeled them.",
 };
+
+// Flood zones and design storms arrive on their own time; the model doesn't wait for them.
+async function findFlood() {
+  const m = model, half = m.side, { x0, y1 } = m.frame, tile = document.querySelector("[name=layer][value=zones]"), card = document.querySelector(".flood");
+  tile.disabled = true;
+  delete card.dataset.risk;
+  $("flood-tools").hidden = $("flood-retry").hidden = true;
+  $("flood-head").textContent = "Checking FEMA's flood map";
+  $("flood-more").textContent = "";
+  try {
+    const { zones, panel } = await fetchZones([x0, y1 - half, x0 + half, y1], ZONES[site.zone].epsg);
+    if (m !== model) return;
+    const grid = onGrid(zones, m.ground, m.frame, m.n, cellsIn), count = new Map();
+    grid.which.forEach((k, i) => { if (k && (!m.mask || m.mask[i])) count.set(k, (count.get(k) || 0) + 1); });
+    const total = [...count.values()].reduce((a, b) => a + b, 0), [pc, pr] = pinCell(), at = pr * m.n + pc;
+    m.flood = { zones, panel, ...grid, shares: [...count].map(([k, c]) => ({ zone: zones[k - 1], share: c / total })).sort((a, b) => b.share - a.share), pin: { zone: zones[grid.which[at] - 1] ?? null, ground: m.ground[at] } };
+    m.flood.words = floodWords(m.flood);
+    const [first, ...rest] = m.flood.words;
+    $("flood-head").textContent = first;
+    $("flood-more").textContent = rest.join(" ");
+    card.dataset.risk = m.flood.pin.zone?.risk ?? "unknown";
+    $("flood-tools").hidden = !total;
+    $("flood-level").hidden = !grid.levels;
+    tile.disabled = !total;
+  } catch (err) {
+    if (m !== model) return;
+    $("flood-head").textContent = err.message;
+    $("flood-retry").hidden = false;
+  }
+}
+$("flood-retry").addEventListener("click", findFlood);
+$("flood-show").addEventListener("click", () => { problem(); showLayer("zones"); (scene && mode === "3d" ? $("scene") : $("map")).scrollIntoView({ block: "nearest" }); });
+$("flood-level").addEventListener("click", () => {
+  stopStorm();
+  model.toLevel = !model.toLevel;
+  if (model.toLevel) $("rain").value = 0;
+  redrawRain();
+});
+/** One legend entry per kind of zone on the site, with its flood level where FEMA gives one. */
+function zoneLegend() {
+  const seen = new Map();
+  for (const { zone: z } of model.flood.shares) {
+    const c = zoneColor(z);
+    const t = z.label + (z.risk === "high" && z.bfe !== null ? `, level ${z.bfe} ft` : z.risk === "high" && z.depth > 0 ? `, ${z.depth} ft deep` : "");
+    seen.set(t, c);
+  }
+  return [...seen].map(([t, c]) => [c, t]);
+}
+
+async function findStorms() {
+  const m = model;
+  $("storms").innerHTML = "";
+  $("storms-note").textContent = "Looking up NOAA's storm amounts";
+  try {
+    const storms = await fetchStorms(site.lon, site.lat);
+    if (m !== model) return;
+    m.storms = storms;
+    $("rain").max = Math.max(24, Math.ceil(storms.at(-1).inches));
+    for (const s of storms) {
+      const b = document.createElement("button");
+      b.type = "button"; b.dataset.years = s.years; b.setAttribute("aria-pressed", "false");
+      b.innerHTML = `${s.years}-year<span>${s.inches} in</span>`;
+      b.addEventListener("click", () => { stopStorm(); m.toLevel = false; $("rain").value = s.inches; redrawRain(); });
+      $("storms").append(b);
+    }
+    $("storms-note").textContent = "NOAA's 24-hour storms for this address. A 100-year storm has a 1% chance each year.";
+  } catch (err) { if (m === model) $("storms-note").textContent = err.message; }
+}
+
 const layerBase = () => model.bases[model.layer] ?? model.base;
 
 async function makeBase(kind) {
   const m = model;
   if (m.bases[kind] || kind === "ground" || kind === "points") return;
+  if (kind === "zones") {
+    const shade = (await run("layer", { kind: "shade", stretch: 3 })).z;
+    m.bases.zones = paintZones(m.flood.which, m.flood.zones, shade, m.n);
+    return;
+  }
   const raised = RAISED.includes(kind), z = raised ? m.lidar.surface : undefined;
   const shade = (await run("layer", { kind: "shade", z, stretch: raised ? 1 : 3 })).z;
   let values = shade;
@@ -364,7 +459,7 @@ async function showLayer(kind = "ground") {
   }
   if (m !== model || chosenLayer() !== kind) return;
   m.layer = kind;
-  $("legend").innerHTML = (LEGENDS[kind] ?? []).map(([c, t]) => swatch(c, t)).join("");
+  $("legend").innerHTML = (kind === "zones" ? zoneLegend() : LEGENDS[kind] ?? []).map(([c, t]) => swatch(c, t)).join("");
   $("layer-note").textContent = NOTES[kind];
   dress();
   paintMap();
@@ -567,7 +662,8 @@ function stopStorm() {
 }
 $("storm").addEventListener("click", () => {
   if (storm) return stopStorm();
-  const target = +$("rain").value || 10, began = performance.now(), length = 7000;
+  model.toLevel = false;
+  const target = +$("rain").value || model.storms?.find((s) => s.years === 100)?.inches || 10, began = performance.now(), length = 7000;
   $("storm").textContent = "Stop";
   scene?.setRain(mode === "3d");
   const step = (now) => {
@@ -578,7 +674,7 @@ $("storm").addEventListener("click", () => {
   storm = requestAnimationFrame(step);
 });
 
-$("rain").addEventListener("input", () => { stopStorm(); redrawRain(); });
+$("rain").addEventListener("input", () => { stopStorm(); model.toLevel = false; redrawRain(); });
 $("runoff").addEventListener("change", redrawRain);
 document.querySelectorAll("[name=interval]").forEach((r) => r.addEventListener("change", redrawContours));
 $("show-photo").addEventListener("change", togglePhoto);
@@ -592,6 +688,62 @@ function read(e) {
   if (c >= 0 && r >= 0 && c < model.n && r < model.n) describe({ c, r });
 }
 view.map.on("mousemove", read).on("click", read);
+
+$("report").addEventListener("click", async () => {
+  problem();
+  const m = model, b = $("report");
+  b.disabled = true;
+  busy("Making the report");
+  try {
+    const { toReport } = await import("./export/report.js");
+    const runs = [];
+    for (const s of m.storms ?? []) {
+      const depth = await run("rain", { inches: s.inches, runoff: +$("runoff").value, aside: true });
+      runs.push({ ...s, ...measure(depth), depth });
+    }
+    const slope = (await run("layer", { kind: "slope" })).z, inside = slope.filter((v, i) => Number.isFinite(v) && (!m.mask || m.mask[i])).sort();
+    if (m !== model) return;
+    const share = (a, z) => inside.filter((v) => v >= a && v < z).length / inside.length;
+    for (const k of ["slope", ...(m.flood?.shares.length ? ["zones"] : [])]) await makeBase(k);
+    const draw = (base, depth, lines) => drape(withWater(base, depth, m.n, m.mask), m.n, m.frame, lines, (l) => isIndex(l, m.interval), 900).toDataURL("image/jpeg", 0.88);
+    const big = runs.find((r) => r.years === 100), zoned = m.flood?.shares.length;
+    const shot = scene && mode === "3d" ? scene.still() : null, flat = shot ? null : drape(withWater(m.base, m.depth, m.n, m.mask), m.n, m.frame, m.lines, (l) => isIndex(l, m.interval), 1000);
+    const words = groundWords({ low: m.low, high: m.high, medianSlope: inside[inside.length >> 1] });
+    const doc = await toReport({
+      title: site.name.replace(/, FL,? \d{5}$/, ""), place: `${site.county} County, Florida`, center: [site.lon, site.lat],
+      date: new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }),
+      hero: shot
+        ? { image: shot.toDataURL("image/jpeg", 0.88), ratio: shot.width / shot.height, caption: +$("stretch").value > 1 ? `The site in 3D. Heights are stretched ${$("stretch").value} times so slopes are visible.` : "The site in 3D, true to scale." }
+        : { image: flat.toDataURL("image/jpeg", 0.88), ratio: 1, caption: `Ground height with ${m.interval} ft contours. North is up.` },
+      maps: {
+        zones: zoned ? { image: draw(m.bases.zones, null, []), caption: "FEMA flood zones. North is up.", legend: zoneLegend() } : { image: draw(m.base, null, m.lines), caption: "FEMA's flood zones weren't available when this was made, so this shows the ground only." },
+        storm: { image: draw(m.base, big?.depth ?? null, m.lines), caption: big ? `Where water could stand in a 100-year storm, ${big.inches} inches in 24 hours. Darker blue is deeper.` : "The ground, without rain." },
+        contours: { image: draw(m.base, null, m.lines), caption: `Ground height with ${m.interval} ft contours. Green is low, gold is high.` },
+        slope: { image: draw(m.bases.slope, null, []), caption: "Slope, as percent rise.", legend: LEGENDS.slope },
+      },
+      facts: [
+        ["Site", `${m.acres.toFixed(1)} acres`],
+        ["Flood zone at the pin", m.flood ? m.flood.pin.zone?.label ?? "Not mapped" : "Not available"],
+        ["FEMA flood level at the pin", m.flood?.pin.zone?.risk === "high" && m.flood.pin.zone.bfe !== null ? `${m.flood.pin.zone.bfe.toFixed(1)} ft ${m.flood.pin.zone.datum}` : m.flood ? "None given" : "Not available"],
+        ["Ground at the pin", `${heightAt(...pinCell()).toFixed(1)} ft NAVD88`],
+        ["Lowest and highest ground", `${m.low.toFixed(1)} to ${m.high.toFixed(1)} ft NAVD88`],
+        ["100-year storm", big ? `${big.inches} inches in 24 hours` : "Not available"],
+      ],
+      flood: m.flood?.words ?? ["FEMA's flood map wasn't available when this was made. Look the address up at msc.fema.gov."],
+      storms: { runs, full: fullBy(runs), words: stormWords(runs), runoff: +$("runoff").value },
+      ground: words,
+      slopes: [["Under 1%", share(-1, 1)], ["1 to 2%", share(1, 2)], ["2 to 5%", share(2, 5)], ["5 to 10%", share(5, 10)], ["Over 10%", share(10, Infinity)]],
+      sources: [
+        "Ground: USGS 3D Elevation Program, best available bare-earth lidar.",
+        `Flood zones: FEMA National Flood Hazard Layer${m.flood?.panel ? `, panel ${m.flood.panel.id}` : ""}. Official maps: msc.fema.gov.`,
+        "Storm rainfall: NOAA Atlas 14, Volume 9, 24-hour partial duration series.",
+        `Coordinates: NAD83 State Plane ${ZONES[site.zone].label} (EPSG:${ZONES[site.zone].epsg}). Elevations in feet, NAVD88.`,
+      ],
+    });
+    save("site-report.pdf", "application/pdf", doc.output("arraybuffer"));
+  } catch (err) { problem(`The report couldn't be made: ${err.message}`); }
+  finally { busy(); b.disabled = false; }
+});
 
 const clip = (z) => (model.mask ? z.map((v, i) => (model.mask[i] ? v : NaN)) : z);
 

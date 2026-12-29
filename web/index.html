@@ -90,6 +90,7 @@
             <label><input type="radio" name="layer" value="slope"><span>Slope</span></label>
             <label><input type="radio" name="layer" value="aspect"><span>Aspect</span></label>
             <label><input type="radio" name="layer" value="shade"><span>Hillshade</span></label>
+            <label><input type="radio" name="layer" value="zones" disabled><span>Flood zones</span></label>
             <label><input type="radio" name="layer" value="surface"><span>Surface</span></label>
             <label><input type="radio" name="layer" value="height"><span>Heights</span></label>
             <label><input type="radio" name="layer" value="points"><span>Points</span></label>
@@ -103,9 +104,22 @@
           </div>
         </section>
 
+        <section class="flood" aria-labelledby="flood-title">
+          <h3 id="flood-title">Flood zone</h3>
+          <p id="flood-head"></p>
+          <p id="flood-more" class="hint"></p>
+          <div class="pair" id="flood-tools">
+            <button type="button" id="flood-show">Show on the site</button>
+            <button type="button" id="flood-level" aria-pressed="false">Fill to FEMA's level</button>
+          </div>
+          <button type="button" id="flood-retry" hidden>Try again</button>
+        </section>
+
         <div class="rain">
           <label for="rain">Rain <output id="rain-out" for="rain"></output></label>
-          <input id="rain" type="range" min="0" max="20" step="0.1" value="0">
+          <input id="rain" type="range" min="0" max="24" step="0.1" value="0">
+          <div id="storms" class="storms" role="group" aria-label="Storms at this address, rain over 24 hours"></div>
+          <p id="storms-note" class="hint"></p>
           <button type="button" id="storm">Play the storm</button>
           <label for="runoff">Ground cover</label>
           <select id="runoff">
@@ -140,6 +154,12 @@
           <p class="hint">Florida is flat. Stretching the heights makes slopes easier to see. The numbers don't change.</p>
         </div>
         <label class="check"><input id="show-photo" type="checkbox"> Lay the aerial photo over the site</label>
+
+        <div class="report">
+          <h3>Site report</h3>
+          <p class="hint">Three pages to print or send: flood zone, storms, ground and a plain summary.</p>
+          <button type="button" id="report" class="primary">Make the site report</button>
+        </div>
 
         <h3>Download</h3>
         <div class="files">
@@ -178,8 +198,9 @@
         <p>Ground comes from the USGS 3D Elevation Program, using the best data it holds for each place. Detail varies, and anything graded since the lidar flight won't show.</p>
         <p>Surface, heights and points come straight from the lidar survey you pick, with its noise points removed. Gaps with no laser returns, such as open water, are filled from their surroundings.</p>
         <p>Ponding fills low spots with rain and lets the extra spill downhill. It leaves out storm drains, tides, storm surge and water soaking in over time. Existing lakes and canals are treated as ground at their surveyed water level.</p>
-        <p>Use it to screen and plan. It isn't a survey, a flood zone determination or an elevation certificate.</p>
-        <p>Address searches go to the US Census Bureau and site locations go to USGS. Your location is used only when you ask for it. Boundary files are read in your browser and never uploaded, and everything is built there too.</p>
+        <p>Use it to screen and plan. Flood zones come from FEMA's National Flood Hazard Layer and storm amounts from NOAA Atlas 14. FEMA's own maps at msc.fema.gov are the official ones. "Fill to FEMA's level" floods the ground up to the mapped height, without waves or walls.</p>
+        <p>It isn't a survey, a flood zone determination or an elevation certificate.</p>
+        <p>Address searches go to the US Census Bureau and site locations go to USGS, FEMA and NOAA. Your location is used only when you ask for it. Boundary files are read in your browser and never uploaded, and everything is built there too.</p>
       </details>
     </section>
   </main>

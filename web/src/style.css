@@ -127,6 +127,22 @@ figcaption { font-size: .92rem; color: var(--soft); margin-top: .3rem; }
 .chips input:checked + span { background: var(--ink); color: #fff; }
 .chips input:focus-visible + span { outline: 3px solid var(--magenta); outline-offset: 2px; }
 .chips input:disabled + span { opacity: .45; cursor: not-allowed; }
+.flood { display: grid; gap: .55rem; border-left: 4px solid var(--rule); padding-left: .9rem; }
+.flood[data-risk="high"] { border-color: #a4568f; }
+.flood[data-risk="some"] { border-color: #e8b068; }
+.flood[data-risk="low"] { border-color: #9fb07a; }
+.flood h3 { margin: 0; }
+#flood-head { font-weight: 600; font-size: 1.08rem; line-height: 1.35; text-wrap: pretty; }
+.flood button { padding-inline: .5rem; }
+.flood [aria-pressed="true"] { background: var(--deep); border-color: var(--deep); color: #fff; }
+.storms { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; }
+.storms:empty, #storms-note:empty { display: none; }
+.storms button { padding: .4rem .2rem .25rem; line-height: 1.2; font-size: .98rem; }
+.storms button span { display: block; font-weight: 400; font-size: .84rem; }
+.storms [aria-pressed="true"] { background: var(--ink); color: #fff; }
+.rain #storms-note { color: var(--ink); margin-bottom: .5rem; }
+.report { display: grid; gap: .5rem; background: var(--land-pale); margin-inline: -1.15rem; padding: 1.1rem 1.15rem 1.2rem; }
+.report h3, .report .primary { margin: 0; }
 .legend { display: flex; flex-wrap: wrap; gap: .25rem .9rem; font-size: .92rem; }
 .legend:empty { display: none; }
 .legend i { display: inline-block; width: .95rem; height: .95rem; margin-right: .35rem; vertical-align: -.1rem; border: 1px solid rgb(22 41 54 / .35); }
@@ -157,5 +173,5 @@ details p { margin-top: .6rem; max-width: 60ch; }
   main { grid-template: 100dvh / minmax(0, 1fr) 25rem; }
   body[data-stage="result"] main { grid-template-rows: 100dvh; }
   #panel { grid-area: 1 / 2; border-top: 0; border-left: 4px solid var(--ink); overflow-y: auto; padding-inline: 1.5rem; }
-  .rain { margin-inline: -1.5rem; padding-inline: 1.5rem; }
+  .rain, .report { margin-inline: -1.5rem; padding-inline: 1.5rem; }
 }

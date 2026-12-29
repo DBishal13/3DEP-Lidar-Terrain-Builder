@@ -33,8 +33,9 @@ const jobs = {
     if (kind === "shade") return { ...g, z: hillshade(g.z, g.n, g.cell, sun?.[0], sun?.[1], stretch) };
     return g;
   },
-  rain({ inches, runoff }) {
+  rain({ inches, runoff, aside }) {
     const run = inches ? simulate(state, inches / 12, runoff) : null;
+    if (aside) return run && cropped(run.depth, site.grid); // a what-if, leaving the model as it is
     spilling = run?.spilling;
     return run && cropped(run.depth, site.grid);
   },

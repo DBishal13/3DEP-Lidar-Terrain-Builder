@@ -53,6 +53,20 @@ export function paintLayer(kind, values, shade, n) {
   return out;
 }
 
+export const RISK = { high: [190, 130, 172], some: [232, 176, 104], low: [216, 222, 196], unknown: [196, 190, 200], water: [140, 190, 222] };
+/** Kept away from blue, which always means water here. */
+export const zoneColor = (z) => (!z ? RISK.unknown : /floodway/.test(z.label) ? [92, 36, 92] : z.risk === "high" && z.zone.startsWith("V") ? [140, 70, 140] : RISK[z.risk]);
+/** which: zone index + 1 per cell. */
+export function paintZones(which, zones, shade, n) {
+  const out = new Uint8ClampedArray(n * n * 4);
+  for (let i = 0; i < n * n; i++) {
+    const c = zoneColor(zones[which[i] - 1]), k = 0.5 + (0.5 * shade[i]) / 181;
+    const edge = which[i] !== which[i + 1] && (i + 1) % n ? 0.62 : which[i + n] !== undefined && which[i] !== which[i + n] ? 0.62 : 1;
+    out[4 * i] = c[0] * k * edge; out[4 * i + 1] = c[1] * k * edge; out[4 * i + 2] = c[2] * k * edge; out[4 * i + 3] = 255;
+  }
+  return out;
+}
+
 /** Contours drawn over a picture of the site, for draping on the 3D model. */
 export function drape(source, n, frame, lines, isIndex, px = 2048) {
   const canvas = document.createElement("canvas");
