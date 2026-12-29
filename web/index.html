@@ -16,6 +16,11 @@
     <div id="views" class="segments" role="group" aria-label="View" data-on="result">
       <button type="button" data-view="3d" aria-pressed="true">3D</button><button type="button" data-view="map" aria-pressed="false">Map</button>
     </div>
+    <div id="bearings">
+      <button type="button" id="compass" aria-label="North is up"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3 28 27 20 22 12 27Z" fill="#162936"/><path d="M20 3 12 27 20 22Z" fill="#fff" stroke="#162936" stroke-width="1.4" stroke-linejoin="round"/><text x="20" y="38" text-anchor="middle">N</text></svg></button>
+      <button type="button" id="follow" aria-pressed="false" aria-label="Show where I am"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="9" fill="none" stroke="currentColor" stroke-width="2.6"/><circle cx="20" cy="20" r="3.4" fill="currentColor"/><path d="M20 4v7M20 29v7M4 20h7M29 20h7" stroke="currentColor" stroke-width="2.6"/></svg></button>
+      <div id="scale-bar" role="img" aria-labelledby="scale-text"><i></i><span id="scale-text"></span></div>
+    </div>
     <div id="deck" data-on="result">
       <p id="readout" role="status"></p>
       <figure id="section" hidden>
@@ -46,7 +51,10 @@
           <input id="address" name="address" type="text" autocomplete="street-address" enterkeyhint="search" required placeholder="401 Clematis St, West Palm Beach">
           <button type="submit">Find</button>
         </div>
-        <p class="hint">You can also tap the map.</p>
+        <div class="or">
+          <button type="button" id="here">Use my current location</button>
+          <p class="hint">You can also tap the map.</p>
+        </div>
       </form>
 
       <div data-on="find place" class="place">
@@ -171,7 +179,7 @@
         <p>Surface, heights and points come straight from the lidar survey you pick, with its noise points removed. Gaps with no laser returns, such as open water, are filled from their surroundings.</p>
         <p>Ponding fills low spots with rain and lets the extra spill downhill. It leaves out storm drains, tides, storm surge and water soaking in over time. Existing lakes and canals are treated as ground at their surveyed water level.</p>
         <p>Use it to screen and plan. It isn't a survey, a flood zone determination or an elevation certificate.</p>
-        <p>Address searches go to the US Census Bureau and site locations go to USGS. Boundary files are read in your browser and never uploaded, and everything is built there too.</p>
+        <p>Address searches go to the US Census Bureau and site locations go to USGS. Your location is used only when you ask for it. Boundary files are read in your browser and never uploaded, and everything is built there too.</p>
       </details>
     </section>
   </main>

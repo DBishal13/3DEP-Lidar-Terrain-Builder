@@ -6,6 +6,7 @@ import { toLonLat } from "./engine/zones.js";
 import { isIndex } from "./export/dxf.js";
 
 const FLORIDA = [[24.4, -87.7], [31.05, -79.9]];
+const ROOM = { paddingTopLeft: [16, 74], paddingBottomRight: [16, 16] }; // the top row holds the controls
 const CLOSE = 11;
 const TILES = "https://basemap.nationalmap.gov/arcgis/rest/services";
 const credit = 'Map: <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map">USGS The National Map</a>';
@@ -20,8 +21,8 @@ const CanvasOverlay = L.ImageOverlay.extend({
   },
 });
 
-export function createMap(el, { onPick }) {
-  const map = L.map(el, { zoomControl: false, preferCanvas: true, minZoom: 5, maxZoom: 21, zoomSnap: 0.25 }).fitBounds(FLORIDA, { padding: [16, 16] });
+export function createMap(el, { onPick, onView }) {
+  const map = L.map(el, { zoomControl: false, preferCanvas: true, minZoom: 5, maxZoom: 21, zoomSnap: 0.25 }).fitBounds(FLORIDA, ROOM);
   map.attributionControl.setPrefix(false);
   L.control.zoom({ position: "topright" }).addTo(map);
   const tileUrl = (kind) => `${TILES}/${kind === "photo" ? "USGSImageryOnly" : "USGSTopo"}/MapServer/tile/{z}/{y}/{x}`;
@@ -41,6 +42,12 @@ export function createMap(el, { onPick }) {
   let overlay, picking = true;
   pin.on("dragend", () => { const p = pin.getLatLng(); onPick(p.lng, p.lat); });
   map.on("click", (e) => picking && onPick(e.latlng.lng, e.latlng.lat));
+  // Web Mercator stretches with latitude, so the scale is worked out at the middle of the view.
+  const report = () => onView({ turn: 0, pxPerFt: (256 * 2 ** map.getZoom()) / (40075016.686 * Math.cos((map.getCenter().lat * Math.PI) / 180)) / (3937 / 1200) });
+  map.on("move zoom", report);
+  queueMicrotask(report);
+  const me = L.marker([0, 0], { interactive: false, keyboard: false, icon: L.divIcon({ className: "me", html: "<i></i>", iconSize: [22, 22] }) });
+  const about = L.circle([0, 0], { radius: 1, color: "#1f5fe0", weight: 1.5, fillOpacity: 0.12, pane: "site", interactive: false });
   new ResizeObserver(() => map.invalidateSize()).observe(el);
 
   return {
@@ -59,8 +66,15 @@ export function createMap(el, { onPick }) {
       L.polygon(at, { ...style, fillOpacity: 0.12 }).addTo(sketch);
       for (const p of at) L.circleMarker(p, { ...style, radius: 6, fillColor: "#fff", fillOpacity: 1 }).addTo(sketch);
     },
+    report,
+    /** p: { lon, lat, within (feet) } or null. */
+    setMe(p) {
+      if (!p) { me.remove(); about.remove(); return; }
+      me.setLatLng([p.lat, p.lon]).addTo(map);
+      about.setLatLng([p.lat, p.lon]).setRadius(p.within / (3937 / 1200)).addTo(map);
+    },
     setPicking(on) { picking = on; on ? pin.dragging?.enable() : pin.dragging?.disable(); },
-    fit() { map.fitBounds(box.getBounds(), { padding: [12, 12] }); },
+    fit() { map.fitBounds(box.getBounds(), { paddingTopLeft: [12, 74], paddingBottomRight: [12, 12] }); },
     /** picture: site canvas in State Plane, row 0 north. Rotated by a hair to sit true on the map. */
     drawGround(picture, frame, size, zone) {
       const w = size * frame.cell, at = (x, y) => { const [lon, lat] = toLonLat(zone, x, y); return L.CRS.EPSG3857.project(L.latLng(lat, lon)); };
@@ -97,6 +111,6 @@ export function createMap(el, { onPick }) {
       tiles.setUrl(tileUrl(kind)).addTo(map);
     },
     clear() {
-      sketch.clearLayers(); map.fitBounds(FLORIDA, { padding: [16, 16] }); overlay?.remove(); overlay = null; lines.clearLayers(); box.setLatLngs([]); pin.remove(); },
+      sketch.clearLayers(); map.fitBounds(FLORIDA, ROOM); overlay?.remove(); overlay = null; lines.clearLayers(); box.setLatLngs([]); pin.remove(); },
   };
 }

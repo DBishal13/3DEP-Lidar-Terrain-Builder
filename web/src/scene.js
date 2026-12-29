@@ -27,7 +27,7 @@ const WATER_COLOR = /* glsl */ `
   }
 `;
 
-export function createScene(host, { onHover, onTap }) {
+export function createScene(host, { onHover, onTap, onView }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   const canvas = renderer.domElement;
@@ -166,7 +166,15 @@ export function createScene(host, { onHover, onTap }) {
     const head = ball(1.5, 0xa41269), stem = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 6), new THREE.MeshBasicMaterial({ color: 0x162936 }));
     head.position.y = 6.6; stem.position.y = 3; pin.add(head, stem);
   }
-  marks.add(cursor, pin);
+  const me = new THREE.Group();
+  {
+    const dot = ball(1.25, 0x1f5fe0), rim = ball(1.6, 0xffffff), post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 9), new THREE.MeshBasicMaterial({ color: 0x1f5fe0 }));
+    dot.renderOrder = 8; dot.material.depthTest = false; rim.renderOrder = 7; rim.material.depthTest = false; // seen even behind a building
+    dot.material.transparent = rim.material.transparent = true;
+    dot.position.y = rim.position.y = 10; post.position.y = 4.5; me.add(post, rim, dot);
+  }
+  me.visible = false;
+  marks.add(cursor, pin, me);
   const discard = (o) => { o.removeFromParent(); o.traverse?.((x) => { x.geometry?.dispose(); x.material?.dispose?.(); }); };
 
   function rebuildMarks() {
@@ -174,6 +182,7 @@ export function createScene(host, { onHover, onTap }) {
     if (site.outline) api.setOutline(site.outline);
     if (site.section) api.setSection(...site.section);
     if (site.pin) pin.position.copy(spot(...site.pin, 0));
+    if (site.me) me.position.copy(spot(...site.me, 0));
     if (picked) cursor.position.copy(spot(picked.c, picked.r, 0.3));
   }
   /** The path steps cell to cell; ease the corners so it reads as a stream. */
@@ -251,7 +260,14 @@ export function createScene(host, { onHover, onTap }) {
       p.needsUpdate = true; dirty = true;
     }
     if (hasWater && !calm.matches) { uniforms.uTime.value = now / 1000; dirty = true; }
-    if (dirty) { renderer.render(scene, camera); dirty = false; }
+    if (dirty) { renderer.render(scene, camera); dirty = false; tell(); }
+  }
+
+  /** Which way we're facing, and how big a foot is at the middle of the view. */
+  function tell() {
+    if (!site) return;
+    const away = camera.position.distanceTo(controls.target), perUnit = host.clientHeight / (2 * away * Math.tan((camera.fov * Math.PI) / 360));
+    onView({ turn: (-controls.getAzimuthalAngle() * 180) / Math.PI, pxPerFt: (perUnit * S) / (site.n * site.cell) });
   }
 
   function view(polar, azimuth, distance) {
@@ -267,6 +283,7 @@ export function createScene(host, { onHover, onTap }) {
       api.setSection(null);
       api.setPoints(null);
       api.setOutline(null);
+      api.setMe(null);
       site = { ...next, depth: null };
       const { ground, n, low } = site, seg = Math.min(n - 1, 560);
       for (const k of ["uGround", "uSurface", "uFrom", "uTo"]) uniforms[k].value?.dispose();
@@ -310,6 +327,18 @@ export function createScene(host, { onHover, onTap }) {
       const d = reach();
       controls.enabled = false;
       tween(1500, (t) => { const k = ease(t); view(0.02 + 0.98 * k, -0.5 * k, d * (1.12 - 0.12 * k)); }, () => (controls.enabled = true));
+    },
+    faceNorth() {
+      const from = controls.getAzimuthalAngle(), polar = controls.getPolarAngle(), away = camera.position.distanceTo(controls.target);
+      controls.enabled = false;
+      tween(500, (t) => { camera.position.setFromSphericalCoords(away, polar, from * (1 - ease(t))).add(controls.target); }, () => (controls.enabled = true));
+    },
+    /** cell: [c, r] of the person, or null. */
+    setMe(cell) {
+      if (site) site.me = cell;
+      me.visible = !!cell;
+      if (cell) me.position.copy(spot(...cell, 0));
+      dirty = true;
     },
     home() { view(1, -0.5, reach()); dirty = true; },
     setStretch(x) {

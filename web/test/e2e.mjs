@@ -134,9 +134,34 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: no sideways scrolling`);
   const small = await page.$$eval("button, input, select, .interval span", (els) => els.filter((e) => { const r = e.getBoundingClientRect(); return r.width && getComputedStyle(e).opacity !== "0" && e.type !== "checkbox" && r.height < 43; }).map((e) => e.id || e.textContent));
   check(!small.length, `${name}: tap targets are big enough ${small}`);
+  // North arrow, scale and current location
+  const turned = () => page.evaluate(() => parseFloat(document.querySelector("#compass svg").style.rotate));
+  const barFt = () => page.evaluate(() => { const [t, u] = document.getElementById("scale-text").textContent.replace(",", "").split(" "); return [parseFloat(t) * (u === "mi" ? 5280 : 1), document.querySelector("#scale-bar i").getBoundingClientRect().width]; });
+  await page.click("#home"); await page.waitForTimeout(500);
+  const before = await turned();
+  check(Math.abs(before) > 10, `${name}: the arrow turns with the model`);
+  await page.click("#compass"); await page.waitForTimeout(1200);
+  check(Math.abs(await turned()) < 0.5, `${name}: tapping the arrow faces north`);
+  await page.evaluate(() => scrollTo(0, 0)); await shot("n-north");
+  await page.click("[data-view=map]"); await page.waitForTimeout(400);
+  const [ft, px] = await barFt(), boxFt = 1500, boxPx = await page.evaluate(() => { const b = document.querySelector(".leaflet-image-layer").getBoundingClientRect(); return b.width; });
+  check(Math.abs((px / ft) / (boxPx / boxFt) - 1) < 0.03, `${name}: the map scale matches the 1,500 ft site (${ft} ft is ${px.toFixed(0)} px)`);
+  await shot("n-map"); await page.click("[data-view='3d']");
+  await ctx.grantPermissions(["geolocation"], { origin: "http://localhost:4179" });
+  await ctx.setGeolocation({ latitude: 26.7139, longitude: -80.0530, accuracy: 6 });
+  await page.click("#follow"); await page.waitForFunction(() => /^You're here/.test(document.getElementById("readout").textContent));
+  console.log("    ", await said()); await page.waitForTimeout(500); await shot("n-me");
+  await page.click("#follow"); check((await page.getAttribute("#follow", "aria-pressed")) === "false", `${name}: following can be turned off`);
+  await ctx.setGeolocation({ latitude: 26.70, longitude: -80.10, accuracy: 20 });
+  await page.click("#follow"); await page.waitForFunction(() => /miles from this site/.test(document.getElementById("readout").textContent)); check(true, `${name}: says when you're off the site`);
+  await page.click("#restart"); await page.click("#here"); await page.waitForSelector("body[data-stage=place]");
+  check(true, `${name}: starts a site from the current location`); await page.waitForTimeout(300); await shot("n-here");
+  await ctx.clearPermissions(); await page.click("#restart"); await page.click("#here"); await page.waitForSelector("#problem:not([hidden])");
+  check(/Location is turned off/.test(await page.textContent("#problem")), `${name}: a blocked location is explained`);
+
   // Terrain builder: a small site over the simulated point cloud
   const start = async (side) => {
-    await page.click("#restart");
+    if (await page.isVisible("#restart")) await page.click("#restart");
     await page.fill("#address", "401 clematis st west palm beach"); await page.press("#address", "Enter");
     await page.waitForSelector("body[data-stage=place]");
     if (side) await page.fill("#side", String(side));

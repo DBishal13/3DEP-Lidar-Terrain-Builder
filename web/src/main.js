@@ -7,6 +7,8 @@ import { countyAt, toLonLat, toPlane, ZONES } from "./engine/zones.js";
 import { AROUND, fetchAround, fetchPhoto } from "./engine/photo.js";
 import { isIndex } from "./export/dxf.js";
 import { maskOf, readBoundary } from "./boundary.js";
+import { showBearings } from "./bearings.js";
+import { follow, whereAmI } from "./locate.js";
 import { surveysFor } from "./lidar/surveys.js";
 import { drape, KINDS, paintGround, paintLayer, WET_FT, withWater } from "./paint.js";
 
@@ -24,7 +26,8 @@ const run = (job, args, transfer = []) =>
 
 let site = null; // where: { lon, lat, name, county, zone }
 let model = null; // what we worked out there
-const view = createMap($("map"), { onPick: (lon, lat) => drawing ? addCorner(lon, lat) : place({ lon, lat, name: `${lat.toFixed(5)}, ${lon.toFixed(5)}` }, false) });
+const bearings = (v) => showBearings($("compass"), $("scale-bar"), v);
+const view = createMap($("map"), { onView: (v) => mode === "map" && bearings(v), onPick: (lon, lat) => drawing ? addCorner(lon, lat) : place({ lon, lat, name: `${lat.toFixed(5)}, ${lon.toFixed(5)}` }, false) });
 
 // The 3D model loads the first time it's needed. Without WebGL the map does the job.
 let scene = null, mode = "map", tool = "drop";
@@ -33,7 +36,7 @@ async function loadScene() {
   try {
     const { createScene } = await import("./scene.js");
     $("scene").hidden = false;
-    scene = createScene($("scene"), { onHover: (p) => p && !$("section").contains(document.activeElement) && describe(p), onTap: tap });
+    scene = createScene($("scene"), { onHover: (p) => p && !$("section").contains(document.activeElement) && describe(p), onTap: tap, onView: (v) => mode === "3d" && bearings(v) });
   } catch { $("scene").hidden = true; }
   return scene;
 }
@@ -44,6 +47,9 @@ function setView(v) {
   $("tools").hidden = $("stretch-row").hidden = !solid;
   if (!solid) closeSection();
   document.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.view === v));
+  document.body.classList.toggle("flat", !solid);
+  $("compass").disabled = !solid;
+  if (!solid) view.report();
   solid ? scene.start() : scene?.stop();
   say(solid ? TOOL_HINT[tool] : "Point at or tap the ground to read it.");
 }
@@ -106,6 +112,51 @@ function useRing(ring, name, extra = "") {
   place({ lon, lat, name, ring, side: Math.max(side, 150) });
   $("boundary-note").textContent = `Your boundary, ${acres(area).toFixed(1)} acres${extra}`;
 }
+// Your own position: to start a site from, or to see yourself on one.
+$("here").addEventListener("click", async () => {
+  problem();
+  $("here").disabled = true;
+  busy("Finding where you are");
+  try {
+    const p = await whereAmI();
+    place({ lon: p.lon, lat: p.lat, name: `My location, ${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}` });
+    view.setMe(p);
+  } catch (err) { problem(err.message); }
+  finally { busy(); $("here").disabled = false; }
+});
+let stopFollowing = null, told = false;
+function unfollow() {
+  stopFollowing?.();
+  stopFollowing = null;
+  view.setMe(null);
+  scene?.setMe(null);
+  $("follow").setAttribute("aria-pressed", "false");
+}
+$("follow").addEventListener("click", () => {
+  problem();
+  if (stopFollowing) return unfollow();
+  told = false;
+  $("follow").setAttribute("aria-pressed", "true");
+  if (model) say("Finding where you are");
+  stopFollowing = follow(showMe, (err) => { if (err.code === 3 && told) return; unfollow(); problem(err.message); });
+});
+function showMe(p) {
+  view.setMe(p);
+  const first = !told;
+  told = true;
+  if (!model || document.body.dataset.stage !== "result") { if (first) view.map.setView([p.lat, p.lon], Math.max(17, view.map.getZoom())); return; }
+  const [x, y] = toPlane(site.zone, p.lon, p.lat), c = Math.floor((x - model.frame.x0) / model.frame.cell), r = Math.floor((model.frame.y1 - y) / model.frame.cell);
+  const inside = c >= 0 && r >= 0 && c < model.n && r < model.n;
+  scene?.setMe(inside ? [c, r] : null);
+  if (!first) return;
+  const [px, py] = toPlane(site.zone, site.lon, site.lat), far = Math.hypot(x - px, y - py);
+  say(inside
+    ? `You're here, within about ${Math.max(1, Math.round(p.within))} ft. ${words(heightAt(c, r), waterAt(c, r))}`
+    : `You're ${far < 5280 ? `${Math.round(far / 10) * 10} ft` : `${(far / 5280).toFixed(far < 52800 ? 1 : 0)} miles`} from this site, so you aren't on the model.`);
+}
+$("compass").addEventListener("click", () => scene?.faceNorth());
+$("compass").disabled = true;
+
 $("draw").addEventListener("click", () => { problem(); drawing = []; showDrawing(); $("map").scrollIntoView({ block: "start" }); });
 $("undo").addEventListener("click", () => { if (drawing.length) drawing.pop(); else { drawing = null; } showDrawing(); if (!drawing) place(site); });
 $("done").addEventListener("click", () => { problem(); useRing(drawing, site.name); });
@@ -531,7 +582,7 @@ $("rain").addEventListener("input", () => { stopStorm(); redrawRain(); });
 $("runoff").addEventListener("change", redrawRain);
 document.querySelectorAll("[name=interval]").forEach((r) => r.addEventListener("change", redrawContours));
 $("show-photo").addEventListener("change", togglePhoto);
-$("restart").addEventListener("click", () => { stopStorm(); dropLidar(); busy(); closeSection(); scene?.stop(); $("scene").hidden = true; drawing = null; showDrawing(); document.querySelector("[name=around][value=streets]").checked = true; view.setBackground("streets"); view.clear(); model = null; problem(); stage("find"); $("address").value = ""; $("address").focus({ preventScroll: true }); });
+$("restart").addEventListener("click", () => { unfollow(); mode = "map"; document.body.classList.remove("flat"); $("compass").disabled = true; stopStorm(); dropLidar(); busy(); closeSection(); scene?.stop(); $("scene").hidden = true; drawing = null; showDrawing(); document.querySelector("[name=around][value=streets]").checked = true; view.setBackground("streets"); view.clear(); model = null; problem(); stage("find"); $("address").value = ""; $("address").focus({ preventScroll: true }); });
 
 // Point at (or tap) the ground to read it.
 function read(e) {
