@@ -1,5 +1,6 @@
 // Runs the slow parts off the main thread so the map stays responsive.
 import { prepare, simulate, trace } from "./ponding.js";
+import { aspect, coarsen, hillshade, slope } from "./derive.js";
 import { smooth, contours, tidy } from "./contours.js";
 
 const NOISE_FT = 0.1; // low spots shallower than this are lidar noise
@@ -20,9 +21,17 @@ const jobs = {
     site.smooth = smooth(site.ground, n, n);
     return { ground: site.ground, frame: site.frame };
   },
-  contours({ interval }) {
-    const n = site.grid.siteSize;
-    return tidy(contours(site.smooth, n, n, site.frame, interval), 60);
+  contours({ interval, mask }) {
+    const n = site.grid.siteSize, z = mask ? site.smooth.map((v, i) => (mask[i] ? v : NaN)) : site.smooth;
+    return tidy(contours(z, n, n, site.frame, interval), 60);
+  },
+  /** One layer from a grid (the ground unless z is given), at the cell size asked for. */
+  layer({ kind, z, to, sun, stretch }) {
+    const n = site.grid.siteSize, cell = site.frame.cell, g = coarsen(z ?? site.ground, n, cell, to ?? cell);
+    if (kind === "slope") return { ...g, z: slope(g.z, g.n, g.cell) };
+    if (kind === "aspect") return { ...g, z: aspect(g.z, g.n, g.cell) };
+    if (kind === "shade") return { ...g, z: hillshade(g.z, g.n, g.cell, sun?.[0], sun?.[1], stretch) };
+    return g;
   },
   rain({ inches, runoff }) {
     const run = inches ? simulate(state, inches / 12, runoff) : null;

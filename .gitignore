@@ -11,3 +11,6 @@ output/
 *.tif
 .DS_Store
 Thumbs.db
+
+# The small simulated point cloud used by the web tests
+!web/test/lidar/ept-data/*.laz

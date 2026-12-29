@@ -13,10 +13,13 @@
   },
   "dependencies": {
     "@fontsource-variable/overpass": "^6.0.1",
+    "fflate": "^0.8.4",
     "geotiff": "^3.0.5",
     "jspdf": "^4.2.1",
+    "laz-perf": "^0.0.7",
     "leaflet": "^1.9.4",
     "proj4": "^2.23.1",
+    "shpjs": "^6.2.0",
     "three": "^0.188.0"
   },
   "devDependencies": {

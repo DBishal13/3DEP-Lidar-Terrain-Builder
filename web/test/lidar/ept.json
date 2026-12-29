@@ -1,0 +1,264 @@
+{
+  "bounds": [
+    -8911589,
+    3087649,
+    -9,
+    -8911461,
+    3087777,
+    119
+  ],
+  "boundsConforming": [
+    -8911588.0,
+    3087651.0,
+    3.0,
+    -8911463.0,
+    3087776.0,
+    107.0
+  ],
+  "dataType": "laszip",
+  "hierarchyType": "json",
+  "points": 62000,
+  "schema": [
+    {
+      "count": 62000,
+      "maximum": -8911463.47234954,
+      "mean": -8911525.366099432,
+      "minimum": -8911587.032349538,
+      "name": "X",
+      "offset": -8911525,
+      "scale": 0.01,
+      "size": 4,
+      "stddev": 35.55966195385412,
+      "type": "signed",
+      "variance": 1264.4895582723802
+    },
+    {
+      "count": 62000,
+      "maximum": 3087775.243566082,
+      "mean": 3087712.950183823,
+      "minimum": 3087651.0435660817,
+      "name": "Y",
+      "offset": 3087713,
+      "scale": 0.01,
+      "size": 4,
+      "stddev": 35.57631709718044,
+      "type": "signed",
+      "variance": 1265.6743381991334
+    },
+    {
+      "count": 62000,
+      "maximum": 106.27,
+      "mean": 4.954881290322622,
+      "minimum": 3.13,
+      "name": "Z",
+      "offset": 55,
+      "scale": 0.01,
+      "size": 4,
+      "stddev": 3.32618195321724,
+      "type": "signed",
+      "variance": 11.063486385908051
+    },
+    {
+      "count": 62000,
+      "maximum": 3999,
+      "mean": 2101.1668548387374,
+      "minimum": 200,
+      "name": "Intensity",
+      "size": 2,
+      "stddev": 1095.1492577821355,
+      "type": "unsigned",
+      "variance": 1199351.8968207622
+    },
+    {
+      "count": 62000,
+      "maximum": 1,
+      "mean": 1,
+      "minimum": 1,
+      "name": "ReturnNumber",
+      "size": 1,
+      "stddev": 0,
+      "type": "unsigned",
+      "variance": 0
+    },
+    {
+      "count": 62000,
+      "maximum": 2,
+      "mean": 1.0177096774193326,
+      "minimum": 1,
+      "name": "NumberOfReturns",
+      "size": 1,
+      "stddev": 0.1318940663754706,
+      "type": "unsigned",
+      "variance": 0.017396044745057043
+    },
+    {
+      "count": 62000,
+      "maximum": 0,
+      "mean": 0,
+      "minimum": 0,
+      "name": "ScanDirectionFlag",
+      "size": 1,
+      "stddev": 0,
+      "type": "unsigned",
+      "variance": 0
+    },
+    {
+      "count": 62000,
+      "maximum": 0,
+      "mean": 0,
+      "minimum": 0,
+      "name": "EdgeOfFlightLine",
+      "size": 1,
+      "stddev": 0,
+      "type": "unsigned",
+      "variance": 0
+    },
+    {
+      "count": 62000,
+      "counts": [
+        {
+          "count": 55584,
+          "value": 2
+        },
+        {
+          "count": 1098,
+          "value": 5
+        },
+        {
+          "count": 5278,
+          "value": 6
+        },
+        {
+          "count": 40,
+          "value": 7
+        }
+      ],
+      "maximum": 7,
+      "mean": 2.396870967741952,
+      "minimum": 2,
+      "name": "Classification",
+      "size": 1,
+      "stddev": 1.174765542618978,
+      "type": "unsigned",
+      "variance": 1.3800740801248617
+    },
+    {
+      "count": 62000,
+      "maximum": 0,
+      "mean": 0,
+      "minimum": 0,
+      "name": "Synthetic",
+      "size": 1,
+      "stddev": 0,
+      "type": "unsigned",
+      "variance": 0
+    },
+    {
+      "count": 62000,
+      "maximum": 0,
+      "mean": 0,
+      "minimum": 0,
+      "name": "KeyPoint",
+      "size": 1,
+      "stddev": 0,
+      "type": "unsigned",
+      "variance": 0
+    },
+    {
+      "count": 62000,
+      "maximum": 0,
+      "mean": 0,
+      "minimum": 0,
+      "name": "Withheld",
+      "size": 1,
+      "stddev": 0,
+      "type": "unsigned",
+      "variance": 0
+    },
+    {
+      "count": 62000,
+      "maximum": 0,
+      "mean": 0,
+      "minimum": 0,
+      "name": "Overlap",
+      "size": 1,
+      "stddev": 0,
+      "type": "unsigned",
+      "variance": 0
+    },
+    {
+      "count": 62000,
+      "maximum": 0,
+      "mean": 0,
+      "minimum": 0,
+      "name": "ScanAngleRank",
+      "size": 4,
+      "stddev": 0,
+      "type": "float",
+      "variance": 0
+    },
+    {
+      "count": 62000,
+      "maximum": 0,
+      "mean": 0,
+      "minimum": 0,
+      "name": "UserData",
+      "size": 1,
+      "stddev": 0,
+      "type": "unsigned",
+      "variance": 0
+    },
+    {
+      "count": 62000,
+      "maximum": 0,
+      "mean": 0,
+      "minimum": 0,
+      "name": "PointSourceId",
+      "size": 2,
+      "stddev": 0,
+      "type": "unsigned",
+      "variance": 0
+    },
+    {
+      "count": 62000,
+      "maximum": 0,
+      "mean": 0,
+      "minimum": 0,
+      "name": "GpsTime",
+      "size": 8,
+      "stddev": 0,
+      "type": "float",
+      "variance": 0
+    },
+    {
+      "count": 62000,
+      "maximum": 0,
+      "mean": 0,
+      "minimum": 0,
+      "name": "ScanChannel",
+      "size": 1,
+      "stddev": 0,
+      "type": "unsigned",
+      "variance": 0
+    },
+    {
+      "count": 62000,
+      "maximum": 0,
+      "mean": 0,
+      "minimum": 0,
+      "name": "OriginId",
+      "size": 4,
+      "stddev": 0,
+      "type": "unsigned",
+      "variance": 0
+    }
+  ],
+  "span": 64,
+  "srs": {
+    "authority": "EPSG",
+    "horizontal": "3857",
+    "wkt": "PROJCS[\"WGS 84 / Pseudo-Mercator\",GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563,AUTHORITY[\"EPSG\",\"7030\"]],AUTHORITY[\"EPSG\",\"6326\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"4326\"]],PROJECTION[\"Mercator_1SP\"],PARAMETER[\"central_meridian\",0],PARAMETER[\"scale_factor\",1],PARAMETER[\"false_easting\",0],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH],EXTENSION[\"PROJ4\",\"+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1 +units=m +nadgrids=@null +wktext +no_defs\"],AUTHORITY[\"EPSG\",\"3857\"]]",
+    "wkt2": "PROJCRS[\"WGS 84 / Pseudo-Mercator\",BASEGEOGCRS[\"WGS 84\",DATUM[\"World Geodetic System 1984\",ELLIPSOID[\"WGS 84\",6378137,298.257223563,LENGTHUNIT[\"metre\",1]]],PRIMEM[\"Greenwich\",0,ANGLEUNIT[\"degree\",0.0174532925199433]],ID[\"EPSG\",4326]],CONVERSION[\"unknown\",METHOD[\"Popular Visualisation Pseudo Mercator\",ID[\"EPSG\",1024]],PARAMETER[\"Latitude of natural origin\",0,ANGLEUNIT[\"degree\",0.0174532925199433],ID[\"EPSG\",8801]],PARAMETER[\"Longitude of natural origin\",0,ANGLEUNIT[\"degree\",0.0174532925199433],ID[\"EPSG\",8802]],PARAMETER[\"False easting\",0,LENGTHUNIT[\"metre\",1],ID[\"EPSG\",8806]],PARAMETER[\"False northing\",0,LENGTHUNIT[\"metre\",1],ID[\"EPSG\",8807]]],CS[Cartesian,2],AXIS[\"(E)\",east,ORDER[1],LENGTHUNIT[\"metre\",1]],AXIS[\"(N)\",north,ORDER[2],LENGTHUNIT[\"metre\",1]],ID[\"EPSG\",3857]]"
+  },
+  "version": "1.1.0"
+}

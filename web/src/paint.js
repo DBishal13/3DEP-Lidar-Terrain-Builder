@@ -32,6 +32,27 @@ export function paintGround(z, n, cell, low, high) {
   return out;
 }
 
+const SLOPES = [[0, [246, 240, 214]], [2, [226, 214, 150]], [5, [233, 176, 88]], [10, [209, 110, 62]], [20, [150, 47, 62]], [40, [84, 22, 60]]];
+const HEIGHTS = [[0, [226, 220, 200]], [2, [205, 214, 165]], [8, [126, 170, 104]], [20, [70, 128, 96]], [40, [40, 86, 110]], [100, [66, 44, 108]]];
+export const KINDS = { 2: [201, 160, 92], 3: [150, 182, 110], 4: [104, 156, 84], 5: [58, 122, 66], 6: [196, 74, 58], 9: [72, 148, 196], 17: [120, 120, 130] };
+export const facing = (deg) => { // north blue, east green, south gold, west red
+  const wheel = [[58, 108, 176], [92, 160, 108], [232, 188, 84], [192, 82, 78], [58, 108, 176]], t = deg / 90, i = Math.min(3, Math.floor(t));
+  return wheel[i].map((v, k) => v + (wheel[i + 1][k] - v) * (t - i));
+};
+
+/** Colour a layer. shade (1 to 255) darkens and lights it so the shape still reads. */
+export function paintLayer(kind, values, shade, n) {
+  const out = new Uint8ClampedArray(n * n * 4);
+  for (let i = 0; i < n * n; i++) {
+    const v = values[i];
+    if (!Number.isFinite(v)) continue;
+    const c = kind === "slope" ? ramp(SLOPES, v) : kind === "height" ? ramp(HEIGHTS, v) : kind === "surface" ? [238, 229, 208] : kind === "aspect" ? (v < 0 ? [225, 222, 214] : facing(v)) : [v, v, v];
+    const k = shade ? 0.5 + (0.5 * shade[i]) / 181 : 1;
+    out[4 * i] = c[0] * k; out[4 * i + 1] = c[1] * k; out[4 * i + 2] = c[2] * k; out[4 * i + 3] = 255;
+  }
+  return out;
+}
+
 /** Contours drawn over a picture of the site, for draping on the 3D model. */
 export function drape(source, n, frame, lines, isIndex, px = 2048) {
   const canvas = document.createElement("canvas");
@@ -53,11 +74,13 @@ export function drape(source, n, frame, lines, isIndex, px = 2048) {
   return canvas;
 }
 
-export function withWater(base, depth, n) {
+export function withWater(base, depth, n, mask) {
   const px = base.slice();
   if (depth)
     for (let i = 0; i < depth.length; i++)
       if (depth[i] >= WET_FT) { const w = ramp(WATER, depth[i]); px[4 * i] = w[0]; px[4 * i + 1] = w[1]; px[4 * i + 2] = w[2]; }
+  if (mask) // outside the boundary, fade back
+    for (let i = 0; i < mask.length; i++) if (!mask[i]) for (let k = 0; k < 3; k++) px[4 * i + k] = px[4 * i + k] * 0.4 + 146;
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = n;
   canvas.getContext("2d").putImageData(new ImageData(px, n, n), 0, 0);

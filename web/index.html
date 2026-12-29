@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>FloodSite: Florida site terrain and ponding</title>
-  <meta name="description" content="Enter a Florida address to see the ground in one-foot contours, test where rain collects, and download CAD-ready files.">
+  <title>FloodSite: Florida terrain builder and ponding</title>
+  <meta name="description" content="Build ground, surface, slope, contours and point clouds from USGS lidar for any Florida site, test where rain collects, and download CAD and GIS files.">
   <meta name="theme-color" content="#f3dc93">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23f3dc93'/%3E%3Cpath d='M0 19c5-5 9 3 16 0s10-5 16-1v14H0z' fill='%2364aed3'/%3E%3Cpath d='M0 19c5-5 9 3 16 0s10-5 16-1' fill='none' stroke='%23162936' stroke-width='2.5'/%3E%3C/svg%3E">
   <script type="module" src="./src/main.js"></script>
@@ -36,8 +36,8 @@
       </header>
 
       <div data-on="find place">
-        <h1>See where the water goes before you build.</h1>
-        <p class="lede">Get the ground around any Florida address in feet, put rain on it, and take the contours into CAD.</p>
+        <h1>Build the terrain under any Florida site.</h1>
+        <p class="lede">Ground, buildings, slope, contours and point clouds from USGS lidar. Then put rain on it and see where the water goes.</p>
       </div>
 
       <form id="find" data-on="find place">
@@ -49,16 +49,51 @@
         <p class="hint">You can also tap the map.</p>
       </form>
 
-      <div data-on="place">
+      <div data-on="find place" class="place">
+        <div id="boundary-row" class="pair">
+          <button type="button" id="draw" data-on="place">Draw a boundary</button>
+          <label class="button" for="upload">Use a boundary file<input id="upload" type="file" accept=".geojson,.json,.kml,.zip" aria-describedby="upload-hint"></label>
+        </div>
+        <p id="upload-hint" class="hint">Optional. GeoJSON, KML or a zipped shapefile.</p>
+        <div id="drawing" hidden>
+          <p id="drawing-note" role="status"></p>
+          <div class="pair"><button type="button" id="undo">Undo</button><button type="button" id="done">Use this boundary</button></div>
+        </div>
+      </div>
+
+      <div data-on="place" class="place">
+        <div id="boundary-set" class="pair" hidden><p id="boundary-note"></p><button type="button" id="boundary-clear" class="quiet">Remove</button></div>
+        <div id="side-row">
         <label for="side">Site size <output id="side-out" for="side"></output></label>
         <input id="side" type="range" min="300" max="3000" step="150" value="900">
         <p class="hint">Drag the pin or tap the map to move the site.</p>
-        <button id="build" type="button" class="primary">Show the ground</button>
+        </div>
+        <button id="build" type="button" class="primary">Build the terrain</button>
       </div>
 
       <div data-on="result" class="result">
         <h2 id="site-name" tabindex="-1"></h2>
         <p id="site-meta" class="hint"></p>
+
+        <section class="layers" aria-labelledby="layers-title">
+          <h3 id="layers-title">Terrain</h3>
+          <div class="chips" role="radiogroup" aria-labelledby="layers-title">
+            <label><input type="radio" name="layer" value="ground" checked><span>Ground</span></label>
+            <label><input type="radio" name="layer" value="slope"><span>Slope</span></label>
+            <label><input type="radio" name="layer" value="aspect"><span>Aspect</span></label>
+            <label><input type="radio" name="layer" value="shade"><span>Hillshade</span></label>
+            <label><input type="radio" name="layer" value="surface"><span>Surface</span></label>
+            <label><input type="radio" name="layer" value="height"><span>Heights</span></label>
+            <label><input type="radio" name="layer" value="points"><span>Points</span></label>
+          </div>
+          <div id="legend" class="legend"></div>
+          <p id="layer-note" class="hint"></p>
+          <div id="survey-row">
+            <label for="survey">Lidar survey</label>
+            <select id="survey"></select>
+            <p id="survey-note" class="hint"></p>
+          </div>
+        </section>
 
         <div class="rain">
           <label for="rain">Rain <output id="rain-out" for="rain"></output></label>
@@ -105,6 +140,27 @@
           <button type="button" data-file="tif"><b>Ground surface</b><span>GeoTIFF, 3 ft grid</span></button>
           <button type="button" data-file="geojson"><b>GIS contours</b><span>GeoJSON</span></button>
         </div>
+        <form id="builder">
+          <fieldset class="picks">
+            <legend>Build a terrain package</legend>
+            <label class="check"><input type="checkbox" name="part" value="ground" checked> Bare ground</label>
+            <label class="check"><input type="checkbox" name="part" value="slope" checked> Slope</label>
+            <label class="check"><input type="checkbox" name="part" value="aspect"> Aspect</label>
+            <label class="check"><input type="checkbox" name="part" value="shade" checked> Hillshade</label>
+            <label class="check"><input type="checkbox" name="part" value="contours" checked> Contours</label>
+            <label class="check lidar"><input type="checkbox" name="part" value="surface"> Surface</label>
+            <label class="check lidar"><input type="checkbox" name="part" value="height"> Heights above ground</label>
+            <label class="check lidar"><input type="checkbox" name="part" value="bare"> Ground from this survey</label>
+            <label class="check lidar"><input type="checkbox" name="part" value="points"> Point cloud</label>
+          </fieldset>
+          <div class="settings">
+            <div><label for="cell">Grid cell</label><select id="cell"><option value="3">3 ft</option><option value="5">5 ft</option><option value="10">10 ft</option><option value="20">20 ft</option></select></div>
+            <div><label for="sun-bearing">Sun from (degrees)</label><input id="sun-bearing" type="number" min="0" max="360" value="315" required></div>
+            <div><label for="sun-height">Sun height (degrees)</label><input id="sun-height" type="number" min="5" max="90" value="45" required></div>
+          </div>
+          <button type="submit" class="primary">Build the package</button>
+          <p class="hint">A zip of GeoTIFFs, a LAS point cloud and DXF contours, all in State Plane feet.</p>
+        </form>
       </div>
 
       <p id="problem" role="alert" hidden></p>
@@ -112,9 +168,10 @@
       <details>
         <summary>What this can and can't tell you</summary>
         <p>Ground comes from the USGS 3D Elevation Program, using the best data it holds for each place. Detail varies, and anything graded since the lidar flight won't show.</p>
+        <p>Surface, heights and points come straight from the lidar survey you pick, with its noise points removed. Gaps with no laser returns, such as open water, are filled from their surroundings.</p>
         <p>Ponding fills low spots with rain and lets the extra spill downhill. It leaves out storm drains, tides, storm surge and water soaking in over time. Existing lakes and canals are treated as ground at their surveyed water level.</p>
         <p>Use it to screen and plan. It isn't a survey, a flood zone determination or an elevation certificate.</p>
-        <p>Address searches go to the US Census Bureau and site locations go to USGS. Everything else runs in your browser.</p>
+        <p>Address searches go to the US Census Bureau and site locations go to USGS. Boundary files are read in your browser and never uploaded, and everything is built there too.</p>
       </details>
     </section>
   </main>

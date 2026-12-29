@@ -1,21 +1,27 @@
 # FloodSite terrain
 
-Enter a Florida address and see the ground around it in feet, test where rain collects, and download files that open in CAD and GIS. It all runs in the browser: nothing to install, no server to pay for.
+Build the terrain under any Florida site from USGS lidar, see it in 3D, test where rain collects, and download files that open in CAD and GIS. It all runs in the browser: nothing to install, no server to pay for.
 
 Part of FloodSite, by Bishal Dhungana.
 
-The result opens as a 3D model you can turn. Tap it to follow a drop of water downhill, play a storm, cut a cross-section, or lay the aerial photo over the ground. A flat map view is one tap away, and is used on its own where WebGL isn't available.
+## What it builds
 
-## What you get
+Start from an address, a boundary you draw, or a boundary file (GeoJSON, KML, zipped shapefile).
 
-| Download | Format | Details |
+| Layer | From | Download |
 |---|---|---|
-| CAD contours | DXF (R12) | Polylines at true elevation, index and minor layers, labels |
-| Plan sheet | PDF, 11 x 17 | Drawn to an engineering scale with a title block |
-| Ground surface | GeoTIFF | 3 ft grid, elevations in feet |
-| GIS contours | GeoJSON | Longitude/latitude |
+| Ground | USGS 3DEP bare-earth grid | GeoTIFF |
+| Slope, aspect, hillshade | The ground | GeoTIFF |
+| Contours | The ground | DXF, GeoJSON |
+| Surface, with roofs and trees | First returns of the survey you pick | GeoTIFF |
+| Heights above ground | Surface minus ground | GeoTIFF |
+| Ground from one survey | That survey's own ground points | GeoTIFF |
+| Points | The survey, noise removed | LAS |
+| Plan sheet | Contours, drawn to an engineering scale | PDF, 11 x 17 |
 
-DXF, PDF and GeoTIFF use NAD83 State Plane in US survey feet (EPSG 2236, 2237 or 2238, chosen by county). Elevations are NAVD88.
+**Build a terrain package** zips any mix of these at a 3, 5, 10 or 20 ft grid cell. Everything is in NAD83 State Plane, US survey feet (EPSG 2236, 2237 or 2238, chosen by county), with NAVD88 elevations. GeoJSON is in longitude/latitude.
+
+The 3D model turns, follows a drop of water downhill, plays a storm and cuts cross-sections. A flat map view is one tap away, and is used on its own where WebGL isn't available.
 
 ## Limits
 
@@ -23,6 +29,7 @@ This is for screening and planning. It is not a survey, a flood zone determinati
 
 - Ground is the best USGS 3DEP data available for the spot. Detail varies, and newer earthwork doesn't show.
 - Ponding fills low spots and spills downhill. It ignores storm drains, tides, storm surge and infiltration over time.
+- Heights in the raw lidar may be in feet or metres, and the files don't say which. The app works it out by comparing with the USGS ground.
 - Runoff is counted from 300 ft around the site, not from the whole watershed.
 
 ## How it's built
@@ -32,6 +39,8 @@ This is for screening and planning. It is not a survey, a flood zone determinati
 - `src/engine/dem.js` requests bare-earth ground from the USGS 3DEP image service, already in State Plane.
 - `src/engine/ponding.js` is a port of the rainfall ponding model in [surge-exposure](https://github.com/DBishal13/surge-exposure) (branch `add-rainfall-ponding`). Tests hold it to the Python output.
 - `src/scene.js` is the 3D model (three.js). `src/engine/photo.js` gets the USGS aerial photo.
+- `src/lidar/` streams the point cloud (Entwine tiles on AWS) for just the site and grids it. `src/data/fl-surveys.json` lists the surveys; `scripts/build-surveys.py` refreshes it.
+- `src/engine/derive.js` makes slope, aspect and hillshade, tested against GDAL.
 - `src/engine/contours.js` traces contours. `src/export/` writes the files.
 
 ```bash
@@ -46,7 +55,7 @@ Pushing to `main` publishes `web/` to GitHub Pages.
 
 ## Raw lidar pipeline
 
-`pipeline/` builds bare-earth and surface models, slope, hillshade, aspect, contours and point clouds straight from the USGS 3DEP point clouds. Use it when you need rooftops, trees or finer control than the app gives.
+`pipeline/` builds bare-earth and surface models, slope, hillshade, aspect, contours and point clouds straight from the USGS 3DEP point clouds. Use it for areas outside Florida, larger sites, or when ground points need reclassifying.
 
 ```bash
 conda env create -f environment.yml

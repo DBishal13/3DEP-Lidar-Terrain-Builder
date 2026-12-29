@@ -1,6 +1,6 @@
 // Full click-through with the outside services simulated: node test/e2e.mjs [outdir]
 // Needs `npx vite build` first. CHROME_PATH can point at an existing Chromium.
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { preview } from "vite";
 import { fakeGround } from "./fixtures.js";
@@ -18,10 +18,11 @@ let failures = 0;
 const check = (ok, what) => { console.log(ok ? "ok  " : "FAIL", what); if (!ok) failures++; };
 
 for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["desktop", { width: 1360, height: 850 }]]) {
+  if (process.env.ONLY && process.env.ONLY !== name) continue;
   const ctx = await browser.newContext({ viewport, hasTouch: name === "phone", isMobile: name === "phone", deviceScaleFactor: name === "phone" ? 2 : 1 });
   const page = await ctx.newPage(), errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  let calls = 0, down = false, noMap = false, backup = false;
+  let calls = 0, down = false, noMap = false, backup = false, noLidar = false;
   const asked = [];
   await page.route(/^https:/, async (route) => {
     const u = new URL(route.request().url());
@@ -40,6 +41,11 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
       asked.push(u.searchParams.get("bbox"));
       backup ||= u.pathname.includes("USGSImageryOnly");
       return route.fulfill({ contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: Buffer.from(streets, "base64") });
+    }
+    if (u.host.startsWith("s3-us-west-2")) {
+      const f = new URL("./lidar/" + u.pathname.split("/").slice(3).join("/"), import.meta.url);
+      if (noLidar) return route.fulfill({ status: 503, headers: { "access-control-allow-origin": "*" } });
+      return existsSync(f) ? route.fulfill({ headers: { "access-control-allow-origin": "*" }, body: readFileSync(f) }) : route.fulfill({ status: 404 });
     }
     if (u.host.startsWith("imagery")) {
       if (noMap) return route.fulfill({ status: 503 });
@@ -128,6 +134,55 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: no sideways scrolling`);
   const small = await page.$$eval("button, input, select, .interval span", (els) => els.filter((e) => { const r = e.getBoundingClientRect(); return r.width && getComputedStyle(e).opacity !== "0" && e.type !== "checkbox" && r.height < 43; }).map((e) => e.id || e.textContent));
   check(!small.length, `${name}: tap targets are big enough ${small}`);
+  // Terrain builder: a small site over the simulated point cloud
+  const start = async (side) => {
+    await page.click("#restart");
+    await page.fill("#address", "401 clematis st west palm beach"); await page.press("#address", "Enter");
+    await page.waitForSelector("body[data-stage=place]");
+    if (side) await page.fill("#side", String(side));
+  };
+  const built = async () => { await page.click("#build"); await page.waitForSelector("body[data-stage=result]", { timeout: 60000 }); await page.waitForTimeout(1800); };
+  const layer = async (k) => { await page.click(`[name=layer][value=${k}] + span`); await page.waitForFunction((v) => document.getElementById("layer-note").textContent.startsWith(v), { slope: "How steep", aspect: "Which way", shade: "The ground lit", surface: "Everything", height: "How far", points: "The laser", ground: "Bare" }[k], { timeout: 60000 }); await page.waitForTimeout(1300); await page.evaluate(() => scrollTo(0, 0)); };
+  await start(300); await built();
+  check(/^2019/.test(await page.$eval("#survey", (s) => s.selectedOptions[0].text)), `${name}: picks the newest full survey`);
+  for (const k of ["slope", "aspect", "shade"]) { await layer(k); await shot(`l-${k}`); }
+  noLidar = true; await page.click("[name=layer][value=surface] + span");
+  await page.waitForSelector("#problem:not([hidden])", { timeout: 60000 });
+  check(/lidar files aren't responding/.test(await page.textContent("#problem")) && (await page.isChecked("[name=layer][value=shade]")), `${name}: a lidar outage is explained and the old layer stays`);
+  noLidar = false;
+  for (const k of ["surface", "height", "points"]) { await layer(k); await shot(`l-${k}`); }
+  check(/points read/.test(await page.textContent("#survey-note")), `${name}: reads the point cloud`);
+  check((await page.textContent("#stretch-out")) === "True to scale", `${name}: buildings are shown true to scale`);
+  await layer("surface"); await page.check("#show-photo"); await page.waitForTimeout(700); await page.evaluate(() => scrollTo(0, 0)); await shot("l-surface-photo"); await page.uncheck("#show-photo");
+  for (const v of ["aspect", "surface", "height", "bare", "points"]) await page.check(`[name=part][value=${v}]`);
+  const [pack] = await Promise.all([page.waitForEvent("download", { timeout: 90000 }), page.click("#builder [type=submit]")]);
+  await pack.saveAs(`${out}/${name}-package.zip`);
+  await layer("ground");
+  check((await page.textContent("#stretch-out")) !== "True to scale", `${name}: the height stretch comes back`);
+
+  // Your own boundary, from a file and by hand
+  const ring = [[-80.0541, 26.7139], [-80.0531, 26.7139], [-80.0531, 26.7134], [-80.0536, 26.7130], [-80.0541, 26.7131], [-80.0541, 26.7139]];
+  writeFileSync(`${out}/lot_12.geojson`, JSON.stringify({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring] } }));
+  await page.click("#restart");
+  await page.setInputFiles("#upload", `${out}/lot_12.geojson`);
+  await page.waitForSelector("#boundary-set:not([hidden])");
+  check(/acres/.test(await page.textContent("#boundary-note")), `${name}: takes a boundary file from the first screen`);
+  await shot("b-file");
+  await built(); await page.evaluate(() => scrollTo(0, 0)); await shot("b-built");
+  console.log("    ", await page.textContent("#site-name"), "|", await page.textContent("#site-meta"));
+  await page.check("[name=part][value=points]"); await page.selectOption("#cell", "5");
+  const [clipped] = await Promise.all([page.waitForEvent("download", { timeout: 90000 }), page.click("#builder [type=submit]")]);
+  await clipped.saveAs(`${out}/${name}-clipped.zip`);
+  for (const k of ["pdf", "dxf"]) { const [d] = await Promise.all([page.waitForEvent("download"), page.click(`[data-file=${k}]`)]); await d.saveAs(`${out}/${name}-lot.${k}`); }
+  await start();
+  await page.click("#draw");
+  const mb = await page.locator("#map").boundingBox();
+  for (const [x, y] of [[0.3, 0.3], [0.7, 0.35], [0.6, 0.7]]) await page.mouse.click(mb.x + mb.width * x, mb.y + mb.height * y);
+  check(/^3 corners/.test(await page.textContent("#drawing-note")), `${name}: taps add corners`);
+  await shot("b-draw");
+  await page.click("#done"); await page.waitForSelector("#boundary-set:not([hidden])");
+  await page.click("#boundary-clear"); check(await page.isVisible("#side"), `${name}: a boundary can be removed`);
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: still no sideways scrolling`);
   await page.click("#restart"); down = true;
   await page.fill("#address", "26.7134, -80.0536"); await page.press("#address", "Enter");
   await page.waitForSelector("body[data-stage=place]"); await page.click("#build");

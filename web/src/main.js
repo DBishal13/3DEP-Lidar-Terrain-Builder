@@ -6,7 +6,9 @@ import { fetchGround, planGrid } from "./engine/dem.js";
 import { countyAt, toLonLat, toPlane, ZONES } from "./engine/zones.js";
 import { AROUND, fetchAround, fetchPhoto } from "./engine/photo.js";
 import { isIndex } from "./export/dxf.js";
-import { drape, paintGround, WET_FT, withWater } from "./paint.js";
+import { maskOf, readBoundary } from "./boundary.js";
+import { surveysFor } from "./lidar/surveys.js";
+import { drape, KINDS, paintGround, paintLayer, WET_FT, withWater } from "./paint.js";
 
 const $ = (id) => document.getElementById(id);
 const worker = new Worker(new URL("./engine/worker.js", import.meta.url), { type: "module" });
@@ -22,7 +24,7 @@ const run = (job, args, transfer = []) =>
 
 let site = null; // where: { lon, lat, name, county, zone }
 let model = null; // what we worked out there
-const view = createMap($("map"), { onPick: (lon, lat) => place({ lon, lat, name: `${lat.toFixed(5)}, ${lon.toFixed(5)}` }, false) });
+const view = createMap($("map"), { onPick: (lon, lat) => drawing ? addCorner(lon, lat) : place({ lon, lat, name: `${lat.toFixed(5)}, ${lon.toFixed(5)}` }, false) });
 
 // The 3D model loads the first time it's needed. Without WebGL the map does the job.
 let scene = null, mode = "map", tool = "drop";
@@ -54,7 +56,8 @@ const busy = (msg) => { $("busy").hidden = !msg; $("busy").firstElementChild.tex
 const interval = () => +document.querySelector("[name=interval]:checked").value;
 const acres = (sqft) => sqft / 43560;
 
-function corners(side = +$("side").value) {
+const sideFt = () => site.side ?? +$("side").value;
+function corners(side = sideFt()) {
   const [cx, cy] = toPlane(site.zone, site.lon, site.lat), g = planGrid(cx, cy, side), w = g.siteSize * g.cell;
   const x = g.x0 + g.pad * g.cell, y = g.y1 - g.pad * g.cell;
   return [[x, y], [x + w, y], [x + w, y - w], [x, y - w]].map((p) => toLonLat(site.zone, ...p));
@@ -70,8 +73,53 @@ function place(where, fit = true) {
   site = { ...where, county: county.name, zone: county.zone };
   stage("place");
   showSide();
-  view.place(site.lon, site.lat, corners(), fit || view.map.getZoom() < 14);
+  $("boundary-row").hidden = $("upload-hint").hidden = $("side-row").hidden = !!site.ring;
+  $("boundary-set").hidden = !site.ring;
+  view.place(site.lon, site.lat, site.ring ?? corners(), fit || view.map.getZoom() < 14);
 }
+
+// A site can follow its own boundary, drawn on the map or read from a file.
+let drawing = null;
+const MAX_SIDE = 5000;
+function addCorner(lon, lat) { drawing.push([lon, lat]); showDrawing(); }
+function showDrawing() {
+  $("drawing").hidden = !drawing;
+  $("boundary-row").hidden = $("upload-hint").hidden = $("side-row").hidden = $("build").hidden = !!drawing;
+  view.sketch(drawing);
+  if (!drawing) return;
+  const k = drawing.length;
+  $("drawing-note").textContent = k < 3 ? `Tap each corner of the site on the map. ${k ? `${k} so far, 3 needed.` : ""}` : `${k} corners. Add more, or use it as it is.`;
+  $("undo").textContent = k ? "Undo" : "Cancel";
+  $("done").disabled = k < 3;
+}
+function useRing(ring, name, extra = "") {
+  const lons = ring.map((p) => p[0]), lats = ring.map((p) => p[1]), mid = (a) => (Math.min(...a) + Math.max(...a)) / 2;
+  const lon = mid(lons), lat = mid(lats), county = countyAt(lon, lat);
+  if (!county) return problem("That boundary is outside Florida. FloodSite only covers Florida for now.");
+  const plane = ring.map((p) => toPlane(county.zone, ...p)), xs = plane.map((p) => p[0]), ys = plane.map((p) => p[1]);
+  const side = Math.ceil((Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) + 12) / 6) * 6;
+  const area = Math.abs(plane.reduce((s, [x, y], i) => { const [a, b] = plane[(i + 1) % plane.length]; return s + (x - xs[0]) * (b - ys[0]) - (a - xs[0]) * (y - ys[0]); }, 0)) / 2;
+  if (side > MAX_SIDE) return problem(`That boundary is ${side.toLocaleString()} ft across. The limit is ${MAX_SIDE.toLocaleString()} ft, so split it into smaller sites.`);
+  if (side < 60 || area < 400) return problem("That boundary is too small to build. Use one at least 50 ft across.");
+  drawing = null;
+  showDrawing();
+  place({ lon, lat, name, ring, side: Math.max(side, 150) });
+  $("boundary-note").textContent = `Your boundary, ${acres(area).toFixed(1)} acres${extra}`;
+}
+$("draw").addEventListener("click", () => { problem(); drawing = []; showDrawing(); $("map").scrollIntoView({ block: "start" }); });
+$("undo").addEventListener("click", () => { if (drawing.length) drawing.pop(); else { drawing = null; } showDrawing(); if (!drawing) place(site); });
+$("done").addEventListener("click", () => { problem(); useRing(drawing, site.name); });
+$("boundary-clear").addEventListener("click", () => place({ lon: site.lon, lat: site.lat, name: site.name }));
+$("upload").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  problem();
+  try {
+    const { ring, others } = await readBoundary(file);
+    useRing(ring, file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " "), others ? `. The file has ${others + 1} shapes and this is the largest` : "");
+  } catch (err) { problem(err.message); }
+  e.target.value = "";
+});
 
 $("find").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -88,29 +136,34 @@ $("build").addEventListener("click", async () => {
   problem();
   $("build").disabled = true;
   try {
-    const [cx, cy] = toPlane(site.zone, site.lon, site.lat), grid = planGrid(cx, cy, +$("side").value);
+    const [cx, cy] = toPlane(site.zone, site.lon, site.lat), grid = planGrid(cx, cy, sideFt());
     busy("Getting the ground from USGS");
     const z = await fetchGround(grid, ZONES[site.zone].epsg);
     busy("Working out where water runs");
     const { ground, frame } = await run("prepare", { z, grid }, [z.buffer]);
-    const heights = ground.filter(Number.isFinite).sort();
+    const ring = site.ring?.map((p) => toPlane(site.zone, ...p)), mask = ring && maskOf(ring, frame, grid.siteSize);
+    const heights = ground.filter((v, i) => Number.isFinite(v) && (!mask || mask[i])).sort();
     if (!heights.length) throw new Error("USGS has no ground elevation here. Try a nearby spot on land.");
     const n = grid.siteSize;
-    model = { ground, frame, n, side: n * frame.cell, heights, low: heights[0], high: heights.at(-1), mean: heights.reduce((a, b) => a + b, 0) / heights.length, depth: null, inches: 0 };
+    model = { ground, frame, n, side: n * frame.cell, heights, low: heights[0], high: heights.at(-1), mean: heights.reduce((a, b) => a + b, 0) / heights.length, depth: null, inches: 0, ring, mask };
+    model.acres = ring ? acres(mask.reduce((a, b) => a + b, 0) * frame.cell ** 2) : acres(model.side ** 2);
+    model.bases = {};
+    model.layer = "ground";
     // Tint from the 2nd to 98th percentile so one ditch doesn't flatten the picture.
     const q = (p) => heights[Math.floor((heights.length - 1) * p)];
     model.base = paintGround(ground, n, frame.cell, q(0.02), q(0.98));
     model.pictures = {};
-    model.paint = view.drawGround(withWater(model.base, null, n), frame, n, site.zone);
+    model.paint = view.drawGround(withWater(model.base, null, n, mask), frame, n, site.zone);
     $("rain").value = 0;
     $("show-photo").checked = false;
     $("site-name").textContent = site.name.replace(/, FL, \d{5}$/, "");
-    $("site-meta").textContent = `${site.county} County, ${acres(model.side ** 2).toFixed(1)} acres, ground ${model.low.toFixed(1)} to ${model.high.toFixed(1)} ft (NAVD88)`;
+    $("site-meta").textContent = `${site.county} County, ${model.acres.toFixed(1)} acres, ground ${model.low.toFixed(1)} to ${model.high.toFixed(1)} ft (NAVD88)`;
     busy("Building the model");
     await loadScene();
     if (scene) {
       const [pc, pr] = pinCell();
       scene.setSite({ ground, n, cell: frame.cell, low: model.low, high: model.high, pin: [pc, pr] });
+      if (ring) scene.setOutline(ring.map(([x, y]) => [(x - frame.x0) / frame.cell - 0.5, (frame.y1 - y) / frame.cell - 0.5]));
       // Enough stretch that the site's relief stands about a tenth of its width.
       $("stretch").value = Math.round(Math.min(25, Math.max(1, (model.side * 0.1) / Math.max(1, q(0.98) - q(0.02)))));
       stretch();
@@ -119,6 +172,8 @@ $("build").addEventListener("click", async () => {
     stage("result");
     view.fit();
     setTool("drop");
+    listSurveys();
+    showLayer();
     setAround();
     if (scene) { setView("3d"); scene.enter(); } else { $("views").hidden = true; setView("map"); }
     $("panel").scrollTop = 0;
@@ -128,7 +183,7 @@ $("build").addEventListener("click", async () => {
 });
 
 async function redrawContours() {
-  const i = interval(), lines = await run("contours", { interval: i });
+  const i = interval(), lines = await run("contours", { interval: i, mask: model.mask });
   if (i !== interval()) return;
   Object.assign(model, { lines, interval: i });
   view.drawContours(lines, i, site.zone);
@@ -162,7 +217,7 @@ function summarise() {
     const [px, py] = toPlane(site.zone, site.lon, site.lat), pc = (px - frame.x0) / frame.cell, pr = (frame.y1 - py) / frame.cell, R = 50 / frame.cell;
     for (let i = 0; i < depth.length; i++) {
       const d = depth[i];
-      if (d < WET_FT) continue;
+      if (d < WET_FT || (model.mask && !model.mask[i])) continue;
       wet++;
       if (d > deepest) deepest = d;
       if (d > atPin && Math.hypot((i % n) + 0.5 - pc, Math.floor(i / n) + 0.5 - pr) <= R) atPin = d;
@@ -183,7 +238,7 @@ function summarise() {
 function drawProfile(ground, depth) {
   const bins = 40, { low, high } = model, span = Math.max(0.5, high - low), dry = new Float64Array(bins), wet = new Float64Array(bins);
   for (let i = 0; i < ground.length; i++) {
-    if (!Number.isFinite(ground[i])) continue;
+    if (!Number.isFinite(ground[i]) || (model.mask && !model.mask[i])) continue;
     const b = Math.min(bins - 1, Math.floor(((ground[i] - low) / span) * bins));
     (depth && depth[i] >= WET_FT ? wet : dry)[b]++;
   }
@@ -202,14 +257,137 @@ const pinCell = () => {
   return [Math.floor((x - model.frame.x0) / model.frame.cell), Math.floor((model.frame.y1 - y) / model.frame.cell)];
 };
 const photoOn = () => $("show-photo").checked && model.photo;
-const paintMap = () => model.paint(withWater(photoOn() ? model.photoBase : model.base, model.depth, model.n));
+const paintMap = () => model.paint(withWater(photoOn() ? model.photoBase : layerBase(), model.depth, model.n, model.mask));
 
 /** Put the chart or the photo, with contours, on the 3D model. */
 function dress() {
   if (!scene || !model.lines) return;
-  const kind = photoOn() ? "photo" : "chart";
-  model.pictures[kind] ??= drape(photoOn() ? model.photo : withWater(model.base, null, model.n), model.n, model.frame, model.lines, (l) => isIndex(l, model.interval));
-  scene.setPicture(model.pictures[kind], kind === "photo");
+  const lifted = RAISED.includes(model.layer), kind = (photoOn() ? "photo" : model.layer) + (lifted ? "-plain" : "");
+  model.pictures[kind] ??= drape(photoOn() ? model.photo : withWater(layerBase(), null, model.n, model.mask), model.n, model.frame, lifted ? [] : model.lines, (l) => isIndex(l, model.interval));
+  scene.setPicture(model.pictures[kind], !!photoOn());
+}
+
+// Terrain layers. Ground, slope, aspect and hillshade come from the bare-earth
+// grid. Surface, heights and points need the raw lidar, read when first asked for.
+const RAISED = ["surface", "height"], RAW = ["surface", "height", "points"];
+const swatch = (c, t) => `<span><i style="background:rgb(${c.map(Math.round)})"></i>${t}</span>`;
+const LEGENDS = {
+  slope: [[[246, 240, 214], "Flat"], [[226, 214, 150], "2%"], [[233, 176, 88], "5%"], [[209, 110, 62], "10%"], [[150, 47, 62], "20% or more"]],
+  aspect: [[[58, 108, 176], "Faces north"], [[92, 160, 108], "East"], [[232, 188, 84], "South"], [[192, 82, 78], "West"], [[225, 222, 214], "Flat"]],
+  height: [[[226, 220, 200], "Ground"], [[126, 170, 104], "8 ft"], [[70, 128, 96], "20 ft"], [[40, 86, 110], "40 ft"], [[66, 44, 108], "100 ft or more"]],
+  points: [[KINDS[2], "Ground"], [KINDS[5], "Vegetation"], [KINDS[6], "Buildings"], [KINDS[9], "Water"], [[168, 160, 150], "Unlabeled"]],
+};
+const NOTES = {
+  ground: "Bare earth, with buildings and trees removed. Green is low, gold is high.",
+  slope: "How steep the ground is, as percent rise.",
+  aspect: "Which way the ground faces, which is the way it drains.",
+  shade: "The ground lit from the north-west.",
+  surface: "Everything the laser hit first, including roofs and treetops.",
+  height: "How far each roof or tree stands above the ground.",
+  points: "The laser returns themselves, colored by what the surveyors labeled them.",
+};
+const layerBase = () => model.bases[model.layer] ?? model.base;
+
+async function makeBase(kind) {
+  const m = model;
+  if (m.bases[kind] || kind === "ground" || kind === "points") return;
+  const raised = RAISED.includes(kind), z = raised ? m.lidar.surface : undefined;
+  const shade = (await run("layer", { kind: "shade", z, stretch: raised ? 1 : 3 })).z;
+  let values = shade;
+  if (kind === "slope" || kind === "aspect") values = (await run("layer", { kind })).z;
+  if (kind === "height" || kind === "surface") values = m.lidar.surface.map((v, i) => Math.max(0, v - m.ground[i]));
+  m.bases[kind] = paintLayer(kind, values, kind === "shade" ? null : shade, m.n);
+}
+const chosenLayer = () => document.querySelector("[name=layer]:checked").value;
+const chooseLayer = (k) => { document.querySelector(`[name=layer][value=${k}]`).checked = true; };
+
+async function showLayer(kind = "ground") {
+  const m = model, before = m.layer;
+  chooseLayer(kind);
+  try {
+    if (RAW.includes(kind)) await needLidar();
+    await makeBase(kind);
+  } catch (err) {
+    if (m === model && !err.dropped) { problem(err.message); chooseLayer(before); }
+    return;
+  }
+  if (m !== model || chosenLayer() !== kind) return;
+  m.layer = kind;
+  $("legend").innerHTML = (LEGENDS[kind] ?? []).map(([c, t]) => swatch(c, t)).join("");
+  $("layer-note").textContent = NOTES[kind];
+  dress();
+  paintMap();
+  if (!scene) return;
+  // Buildings at eleven times their height would be absurd, so go true to scale and back.
+  const tall = RAW.includes(kind);
+  if (tall !== !!m.wasStretch) {
+    if (tall) { m.wasStretch = $("stretch").value; $("stretch").value = 1; } else { $("stretch").value = m.wasStretch; m.wasStretch = null; }
+    stretch();
+  }
+  scene.setSurface(RAISED.includes(kind) ? m.lidar.surface : null);
+  scene.setPoints(...(kind === "points" ? cloud(m.lidar) : [null]));
+}
+document.querySelectorAll("[name=layer]").forEach((r) => r.addEventListener("change", () => { problem(); showLayer(r.value); }));
+
+function cloud(l) {
+  const step = Math.max(1, Math.ceil(l.count / 1.5e6)), k = Math.ceil(l.count / step), out = { x: new Float32Array(k), y: new Float32Array(k), z: new Float32Array(k) }, rgb = new Uint8Array(k * 3);
+  for (let i = 0, j = 0; i < l.count; i += step, j++) {
+    out.x[j] = l.x[i]; out.y[j] = l.y[i]; out.z[j] = l.z[i];
+    const c = KINDS[l.kind[i]] ?? [168, 160, 150], lit = 0.75 + Math.min(0.4, l.intensity[i] / 9000);
+    rgb.set(c.map((v) => Math.min(255, v * lit)), j * 3);
+  }
+  return [out, rgb];
+}
+
+function listSurveys() {
+  const found = surveysFor(corners());
+  model.surveys = found;
+  $("survey").innerHTML = "";
+  for (const s of found) $("survey").add(new Option(`${s.year}, ${s.name}${s.share < 0.98 ? ` (covers ${Math.max(1, Math.round(s.share * 100))}%)` : ""}`, s.id));
+  $("survey-row").hidden = !found.length;
+  document.querySelectorAll("[name=layer]").forEach((r) => (r.disabled = RAW.includes(r.value) && !found.length));
+  document.querySelectorAll("#builder .lidar input").forEach((r) => { r.disabled = !found.length; if (r.disabled) r.checked = false; });
+  $("survey-note").textContent = "Used for surface, heights and points. Reading it takes a few seconds to a minute.";
+}
+$("survey").addEventListener("change", () => {
+  dropLidar();
+  model.lidar = null;
+  for (const k of RAISED) { delete model.bases[k]; delete model.pictures[`${k}-plain`]; }
+  $("survey-note").textContent = "Used for surface, heights and points. Reading it takes a few seconds to a minute.";
+  if (RAW.includes(chosenLayer())) showLayer(chosenLayer());
+});
+
+let reader = null;
+function dropLidar() {
+  reader?.worker.terminate();
+  reader?.reject(Object.assign(new Error("dropped"), { dropped: true }));
+  reader = null;
+}
+/** Read the chosen survey over the site, once. */
+function needLidar() {
+  const m = model;
+  if (m.lidar) return m.lidar;
+  if (reader) return reader.promise;
+  const small = innerWidth < 700 || navigator.deviceMemory <= 4, id = $("survey").value, name = $("survey").selectedOptions[0].text;
+  const w = new Worker(new URL("./lidar/worker.js", import.meta.url), { type: "module" }), job = { worker: w };
+  reader = job;
+  job.promise = new Promise((resolve, reject) => {
+    job.reject = reject;
+    busy("Finding the lidar");
+    w.onerror = () => reject(new Error("The lidar reader couldn't start in this browser."));
+    w.onmessage = ({ data }) => {
+      if (data.progress) return busy(`Reading lidar, ${Math.round((100 * data.progress[0]) / data.progress[1])}%`);
+      data.error ? reject(new Error(data.error)) : resolve(data.result);
+    };
+    w.postMessage({ id, zone: site.zone, corners: corners(m.side), frame: m.frame, n: m.n, ground: m.ground, spacing: 0.5, most: small ? 4e6 : 9e6 });
+  }).then((l) => {
+    m.lidar = l;
+    l.name = name; l.id = id;
+    const per = l.count / (m.side / 3.28084) ** 2;
+    $("survey-note").textContent = `${l.count.toLocaleString()} points read, about ${per < 10 ? per.toFixed(1) : Math.round(per)} per square meter.${l.cut ? " The survey is denser than this. Choose a smaller site for more detail." : ""}`;
+    return l;
+  }).finally(() => { w.terminate(); if (reader === job) { reader = null; busy(); } });
+  return job.promise;
 }
 async function togglePhoto() {
   problem();
@@ -265,10 +443,11 @@ document.querySelectorAll("[data-tool]").forEach((b) => b.addEventListener("clic
 
 const heightAt = (c, r) => model.ground[r * model.n + c];
 const waterAt = (c, r) => model.depth?.[r * model.n + c] ?? 0;
+const roofAt = (c, r) => (RAISED.includes(model.layer) ? model.lidar.surface[r * model.n + c] - heightAt(c, r) : 0);
 const words = (v, d) => `Ground ${v.toFixed(1)} ft${d >= WET_FT ? `, water ${d.toFixed(1)} ft deep` : ""}`;
 function describe({ c, r }) {
   const v = heightAt(c, r);
-  if (Number.isFinite(v)) say(words(v, waterAt(c, r)));
+  if (Number.isFinite(v)) say(words(v, waterAt(c, r)) + (roofAt(c, r) > 2 ? `, ${Math.round(roofAt(c, r))} ft tall` : ""));
 }
 async function tap(p) {
   if (tool === "section") return tapSection(p);
@@ -299,10 +478,11 @@ function tapSection(p) {
 const along = (t) => ({ c: Math.round(cut.a.c + (cut.b.c - cut.a.c) * t), r: Math.round(cut.a.r + (cut.b.r - cut.a.r) * t) });
 const cutLength = () => Math.hypot(cut.b.c - cut.a.c, cut.b.r - cut.a.r) * model.frame.cell;
 function drawSection() {
-  const N = 240, pts = Array.from({ length: N + 1 }, (_, i) => { const p = along(i / N); return [heightAt(p.c, p.r), waterAt(p.c, p.r)]; });
+  const roofs = RAISED.includes(model.layer) && model.lidar.surface;
+  const N = 240, pts = Array.from({ length: N + 1 }, (_, i) => { const p = along(i / N); return [heightAt(p.c, p.r), waterAt(p.c, p.r), roofs ? roofs[p.r * model.n + p.c] : -Infinity]; });
   const good = pts.filter(([g]) => Number.isFinite(g));
   if (!good.length) return;
-  const low = Math.min(...good.map(([g]) => g)), high = Math.max(...good.map(([g, d]) => g + d)), span = Math.max(1, high - low);
+  const low = Math.min(...good.map(([g]) => g)), high = Math.max(...good.map(([g, d, t]) => Math.max(g + d, t))), span = Math.max(1, high - low);
   const X = (i) => ((i / N) * 640).toFixed(1), Y = (v) => (150 - ((v - low) / span) * 135).toFixed(1);
   let ground = "", water = "";
   pts.forEach(([g, d], i) => {
@@ -310,7 +490,8 @@ function drawSection() {
     ground += `L${X(i)} ${Y(g)}`;
     if (d >= WET_FT) water += `<rect x="${X(i - 0.5)}" y="${Y(g + d)}" width="${(640 / N + 0.4).toFixed(1)}" height="${(Y(g) - Y(g + d) + 1).toFixed(1)}"/>`;
   });
-  $("section-chart").innerHTML = `<g fill="#64aed3">${water}</g><path d="M0 170${ground}L640 170Z" fill="#e3b75d"/><path d="M${ground.slice(1)}" fill="none" stroke="#6b410e" stroke-width="2" vector-effect="non-scaling-stroke"/><path id="section-cursor" d="" stroke="#a41269" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  const over = roofs ? `<path d="M0 170${pts.map(([, , t], i) => `L${X(i)} ${Y(t)}`).join("")}L640 170Z" fill="#8fb08a"/>` : "";
+  $("section-chart").innerHTML = `${over}<g fill="#64aed3">${water}</g><path d="M0 170${ground}L640 170Z" fill="#e3b75d"/><path d="M${ground.slice(1)}" fill="none" stroke="#6b410e" stroke-width="2" vector-effect="non-scaling-stroke"/><path id="section-cursor" d="" stroke="#a41269" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
   $("section-note").textContent = `${Math.round(cutLength()).toLocaleString()} ft long, ${low.toFixed(1)} to ${Math.max(...good.map(([g]) => g)).toFixed(1)} ft`;
 }
 $("section-close").addEventListener("click", () => { closeSection(); say(TOOL_HINT.section); });
@@ -350,7 +531,7 @@ $("rain").addEventListener("input", () => { stopStorm(); redrawRain(); });
 $("runoff").addEventListener("change", redrawRain);
 document.querySelectorAll("[name=interval]").forEach((r) => r.addEventListener("change", redrawContours));
 $("show-photo").addEventListener("change", togglePhoto);
-$("restart").addEventListener("click", () => { stopStorm(); closeSection(); scene?.stop(); $("scene").hidden = true; document.querySelector("[name=around][value=streets]").checked = true; view.setBackground("streets"); view.clear(); model = null; problem(); stage("find"); $("address").value = ""; $("address").focus({ preventScroll: true }); });
+$("restart").addEventListener("click", () => { stopStorm(); dropLidar(); busy(); closeSection(); scene?.stop(); $("scene").hidden = true; drawing = null; showDrawing(); document.querySelector("[name=around][value=streets]").checked = true; view.setBackground("streets"); view.clear(); model = null; problem(); stage("find"); $("address").value = ""; $("address").focus({ preventScroll: true }); });
 
 // Point at (or tap) the ground to read it.
 function read(e) {
@@ -361,14 +542,66 @@ function read(e) {
 }
 view.map.on("mousemove", read).on("click", read);
 
+const clip = (z) => (model.mask ? z.map((v, i) => (model.mask[i] ? v : NaN)) : z);
+
+$("builder").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  problem();
+  const m = model, button = e.submitter ?? e.target.querySelector("[type=submit]"), want = new Set([...document.querySelectorAll("[name=part]:checked")].map((c) => c.value));
+  if (!want.size) return problem("Pick at least one thing to build.");
+  button.disabled = true;
+  try {
+    if (["surface", "height", "bare", "points"].some((k) => want.has(k))) await needLidar();
+    busy("Building the package");
+    const [{ toGeoTiff }, { toDxf }, { toLas }, { zip, strToU8 }] = await Promise.all([import("./export/raster.js"), import("./export/dxf.js"), import("./export/las.js"), import("fflate")]);
+    const zone = ZONES[site.zone], to = +$("cell").value, sun = [+$("sun-bearing").value, +$("sun-height").value], files = {}, about = [];
+    const add = async (name, what, args) => {
+      const g = await run("layer", { to, ...args });
+      files[`${name}.tif`] = new Uint8Array(toGeoTiff(g.z, g.n, { ...m.frame, cell: g.cell }, zone.epsg));
+      about.push(`${name}.tif: ${what}`);
+    };
+    if (want.has("ground")) await add("ground", "bare earth, feet NAVD88 (USGS 3DEP)", { z: clip(m.ground) });
+    if (want.has("bare")) await add("ground-this-survey", "bare earth from this survey's own ground points, feet NAVD88", { z: clip(m.lidar.bare) });
+    if (want.has("surface")) await add("surface", "highest first return, feet NAVD88", { z: clip(m.lidar.surface) });
+    if (want.has("height")) await add("heights-above-ground", "surface minus ground, feet", { z: clip(m.lidar.surface.map((v, i) => Math.max(0, v - m.ground[i]))) });
+    if (want.has("slope")) await add("slope", "percent rise", { kind: "slope", z: clip(m.ground) });
+    if (want.has("aspect")) await add("aspect", "degrees clockwise from grid north, -1 where flat", { kind: "aspect", z: clip(m.ground) });
+    if (want.has("shade")) await add("hillshade", `1 to 255, sun from ${sun[0]} degrees at ${sun[1]} degrees high`, { kind: "shade", z: clip(m.ground), sun });
+    if (want.has("contours")) {
+      files["contours.dxf"] = strToU8(toDxf(m.lines, { interval: m.interval, frame: m.frame, size: m.n, outline: m.ring }));
+      about.push(`contours.dxf: every ${m.interval} ft`);
+    }
+    if (want.has("points")) {
+      const inside = m.mask && ((x, y) => m.mask[Math.min(m.n - 1, (y / m.frame.cell) | 0) * m.n + Math.min(m.n - 1, (x / m.frame.cell) | 0)]);
+      files["points.las"] = toLas(m.lidar, m.frame, zone.epsg, inside || undefined);
+      about.push("points.las: laser returns with their classes, noise removed");
+    }
+    files["README.txt"] = strToU8([
+      `FloodSite terrain package`, `${site.name}, ${site.county} County, Florida`, `Built ${new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}`, "",
+      `Coordinates: NAD83 State Plane ${zone.label} (EPSG:${zone.epsg}), US survey feet`, `Elevations: feet, NAVD88`, `Grid cell: ${to} ft`,
+      ...(m.lidar ? [`Lidar survey: ${m.lidar.id}`] : []), "", ...about, "",
+      "For planning only. Not a boundary or topographic survey, a flood zone determination or an elevation certificate.", ""].join("\r\n"));
+    const body = await new Promise((ok, no) => zip(files, { level: 6 }, (err, d) => (err ? no(err) : ok(d))));
+    save("terrain.zip", "application/zip", body);
+  } catch (err) { if (!err.dropped) problem(err.message); }
+  finally { busy(); button.disabled = false; }
+});
+
+function save(name, type, body) {
+  const slug = site.name.split(", FL")[0].toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "site";
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([body], { type })), download: `${slug}-${name}` });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
 const makers = {
   async dxf() {
     const { toDxf } = await import("./export/dxf.js"), z = ZONES[site.zone];
-    return ["contours.dxf", "application/dxf", toDxf(model.lines, { interval: model.interval, frame: model.frame, size: model.n, notes: [`FloodSite contours, NAD83 State Plane ${z.label} (EPSG:${z.epsg}), US survey feet, elevations NAVD88 feet`, "Ground: USGS 3D Elevation Program. For planning only, not a survey."] })];
+    return ["contours.dxf", "application/dxf", toDxf(model.lines, { interval: model.interval, frame: model.frame, size: model.n, outline: model.ring, notes: [`FloodSite contours, NAD83 State Plane ${z.label} (EPSG:${z.epsg}), US survey feet, elevations NAVD88 feet`, "Ground: USGS 3D Elevation Program. For planning only, not a survey."] })];
   },
   async tif() {
     const { toGeoTiff } = await import("./export/raster.js");
-    return ["ground-ft.tif", "image/tiff", toGeoTiff(model.ground, model.n, model.frame, ZONES[site.zone].epsg)];
+    return ["ground-ft.tif", "image/tiff", toGeoTiff(clip(model.ground), model.n, model.frame, ZONES[site.zone].epsg)];
   },
   async geojson() {
     const { toGeoJson } = await import("./export/geojson.js");
@@ -379,8 +612,8 @@ const makers = {
     const { doc } = await toPdf({
       title: site.name.replace(/, FL, \d{5}$/, ""), county: site.county, zone: ZONES[site.zone], center: [site.lon, site.lat],
       frame: model.frame, size: model.n, lines: model.lines, interval: model.interval, stats: model,
-      picture: withWater(model.base, model.depth, model.n).toDataURL("image/png"),
-      date: new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }),
+      picture: withWater(model.base, model.depth, model.n, model.mask).toDataURL("image/png"),
+      outline: model.ring, date: new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }),
     });
     return ["plan-sheet.pdf", "application/pdf", doc.output("arraybuffer")];
   },
@@ -390,10 +623,7 @@ document.querySelectorAll("[data-file]").forEach((b) => b.addEventListener("clic
   b.disabled = true;
   try {
     const [name, type, body] = await makers[b.dataset.file]();
-    const slug = site.name.split(", FL")[0].toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "site";
-    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([body], { type })), download: `${slug}-${name}` });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    save(name, type, body);
   } catch (err) { problem(`That file couldn't be made: ${err.message}`); }
   finally { b.disabled = false; }
 }));

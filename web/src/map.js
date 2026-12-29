@@ -37,6 +37,7 @@ export function createMap(el, { onPick }) {
   const renderer = L.canvas({ padding: 0.3 });
   const box = L.polygon([], { color: "#a41269", weight: 3, fill: false, pane: "site", interactive: false }).addTo(map);
   const pin = L.marker([0, 0], { draggable: true, keyboard: false, icon: L.divIcon({ className: "pin", html: "<i></i>", iconSize: [22, 22], iconAnchor: [11, 26] }) });
+  const sketch = L.layerGroup().addTo(map);
   let overlay, picking = true;
   pin.on("dragend", () => { const p = pin.getLatLng(); onPick(p.lng, p.lat); });
   map.on("click", (e) => picking && onPick(e.latlng.lng, e.latlng.lat));
@@ -48,6 +49,15 @@ export function createMap(el, { onPick }) {
       pin.setLatLng([lat, lon]).addTo(map);
       box.setLatLngs(corners.map(([x, y]) => [y, x]));
       if (fit) map.fitBounds(box.getBounds(), { padding: [28, 28], maxZoom: 18 });
+    },
+    /** The boundary while it's being drawn: a dot per corner and the line so far. */
+    sketch(ring) {
+      sketch.clearLayers();
+      if (!ring?.length) return;
+      box.setLatLngs([]); pin.remove();
+      const at = ring.map(([x, y]) => [y, x]), style = { color: "#a41269", weight: 3, pane: "site", interactive: false };
+      L.polygon(at, { ...style, fillOpacity: 0.12 }).addTo(sketch);
+      for (const p of at) L.circleMarker(p, { ...style, radius: 6, fillColor: "#fff", fillOpacity: 1 }).addTo(sketch);
     },
     setPicking(on) { picking = on; on ? pin.dragging?.enable() : pin.dragging?.disable(); },
     fit() { map.fitBounds(box.getBounds(), { padding: [12, 12] }); },
@@ -86,6 +96,7 @@ export function createMap(el, { onPick }) {
       if (kind === "none") return void tiles.remove();
       tiles.setUrl(tileUrl(kind)).addTo(map);
     },
-    clear() { map.fitBounds(FLORIDA, { padding: [16, 16] }); overlay?.remove(); overlay = null; lines.clearLayers(); box.setLatLngs([]); pin.remove(); },
+    clear() {
+      sketch.clearLayers(); map.fitBounds(FLORIDA, { padding: [16, 16] }); overlay?.remove(); overlay = null; lines.clearLayers(); box.setLatLngs([]); pin.remove(); },
   };
 }
