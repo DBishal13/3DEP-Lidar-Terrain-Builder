@@ -127,7 +127,7 @@ $("here").addEventListener("click", async () => {
   } catch (err) { problem(err.message); }
   finally { busy(); $("here").disabled = false; }
 });
-let stopFollowing = null, told = false;
+let stopFollowing = null, told = false, wasInside = null;
 function unfollow() {
   stopFollowing?.();
   stopFollowing = null;
@@ -151,7 +151,8 @@ function showMe(p) {
   const [x, y] = toPlane(site.zone, p.lon, p.lat), c = Math.floor((x - model.frame.x0) / model.frame.cell), r = Math.floor((model.frame.y1 - y) / model.frame.cell);
   const inside = c >= 0 && r >= 0 && c < model.n && r < model.n;
   scene?.setMe(inside ? [c, r] : null);
-  if (!first) return;
+  if (!first && inside === wasInside) return; // speak up at the start, and on crossing the edge
+  wasInside = inside;
   const [px, py] = toPlane(site.zone, site.lon, site.lat), far = Math.hypot(x - px, y - py);
   say(inside
     ? `You're here, within about ${Math.max(1, Math.round(p.within))} ft. ${words(heightAt(c, r), waterAt(c, r))}`

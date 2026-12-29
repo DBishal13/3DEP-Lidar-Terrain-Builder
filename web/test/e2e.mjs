@@ -183,9 +183,9 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
   await ctx.setGeolocation({ latitude: 26.7139, longitude: -80.0530, accuracy: 6 });
   await page.click("#follow"); await page.waitForFunction(() => /^You're here/.test(document.getElementById("readout").textContent));
   console.log("    ", await said()); await page.waitForTimeout(500); await shot("n-me");
-  await page.click("#follow"); check((await page.getAttribute("#follow", "aria-pressed")) === "false", `${name}: following can be turned off`);
   await ctx.setGeolocation({ latitude: 26.70, longitude: -80.10, accuracy: 20 });
-  await page.click("#follow"); await page.waitForFunction(() => /miles from this site/.test(document.getElementById("readout").textContent)); check(true, `${name}: says when you're off the site`);
+  await page.waitForFunction(() => /miles from this site/.test(document.getElementById("readout").textContent)); check(true, `${name}: notices when you leave the site`);
+  await page.click("#follow"); check((await page.getAttribute("#follow", "aria-pressed")) === "false", `${name}: following can be turned off`);
   await page.click("#restart"); await page.click("#here"); await page.waitForSelector("body[data-stage=place]");
   check(true, `${name}: starts a site from the current location`); await page.waitForTimeout(300); await shot("n-here");
   await ctx.clearPermissions(); await page.click("#restart"); await page.click("#here"); await page.waitForSelector("#problem:not([hidden])");
