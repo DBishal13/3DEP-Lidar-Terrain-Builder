@@ -106,6 +106,7 @@ figcaption { font-size: .92rem; color: var(--soft); margin-top: .3rem; }
 .three { grid-template-columns: repeat(3, 1fr); }
 .interval legend { padding: 0; margin-bottom: .4rem; }
 .interval span { display: grid; place-items: center; min-height: 2.75rem; padding-top: .15rem; border: 1.5px solid var(--ink); margin-right: -1.5px; cursor: pointer; }
+.interval label, .chips label { position: relative; } /* keeps the hidden inputs from stretching the page */
 .interval input { position: absolute; opacity: 0; }
 .interval input:checked + span { background: var(--ink); color: #fff; }
 .interval input:focus-visible + span { outline: 3px solid var(--magenta); outline-offset: 2px; }
@@ -172,6 +173,6 @@ details p { margin-top: .6rem; max-width: 60ch; }
 @media (min-width: 52rem) {
   main { grid-template: 100dvh / minmax(0, 1fr) 25rem; }
   body[data-stage="result"] main { grid-template-rows: 100dvh; }
-  #panel { grid-area: 1 / 2; border-top: 0; border-left: 4px solid var(--ink); overflow-y: auto; padding-inline: 1.5rem; }
+  #panel { position: relative; grid-area: 1 / 2; border-top: 0; border-left: 4px solid var(--ink); overflow-y: auto; padding-inline: 1.5rem; }
   .rain, .report { margin-inline: -1.5rem; padding-inline: 1.5rem; }
 }

@@ -128,6 +128,7 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
   await page.evaluate(() => scrollTo(0, 0)); await shot("8b-around-photo");
   check(backup && (await page.isHidden("#problem")), `${name}: a backup photo steps in when the sharp one fails`);
   await page.click("[name=around][value=streets] + span"); await page.waitForTimeout(700);
+  if (name === "desktop") check(await page.evaluate(() => scrollY === 0 && document.documentElement.scrollHeight <= innerHeight), `${name}: the page itself never scrolls, only the side panel`);
   check(await page.isHidden("#problem"), `${name}: background switches without reloading`);
   await page.click("[data-tool=drop]");
   await page.click("#storm"); await page.waitForTimeout(700);
