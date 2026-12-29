@@ -5,7 +5,7 @@ import { labelSpots } from "./labels.js";
 export const isIndex = (level, interval) => Math.abs(level / (interval * 5) - Math.round(level / (interval * 5))) < 1e-6;
 const f = (n) => n.toFixed(3);
 
-export function toDxf(lines, { interval, frame, size, notes = [] }) {
+export function toDxf(lines, { interval, frame, size, outline, notes = [] }) {
   const o = [];
   const p = (...kv) => { for (let i = 0; i < kv.length; i += 2) o.push(kv[i], kv[i + 1]); };
   for (const n of notes) p(999, n);
@@ -28,7 +28,7 @@ export function toDxf(lines, { interval, frame, size, notes = [] }) {
     const a = points[0], b = points.at(-1), closed = points.length > 3 && a[0] === b[0] && a[1] === b[1];
     poly(isIndex(level, interval) ? "C-TOPO-MAJR" : "C-TOPO-MINR", closed ? points.slice(0, -1) : points, level, closed);
   }
-  poly("C-TOPO-SITE", [[frame.x0, frame.y1], [frame.x0 + w, frame.y1], [frame.x0 + w, frame.y1 - w], [frame.x0, frame.y1 - w]], 0, true);
+  poly("C-TOPO-SITE", outline ?? [[frame.x0, frame.y1], [frame.x0 + w, frame.y1], [frame.x0 + w, frame.y1 - w], [frame.x0, frame.y1 - w]], 0, true);
   for (const { x, y, angle, level } of labelSpots(lines.filter((l) => isIndex(l.level, interval)), w / 5))
     p(0, "TEXT", 8, "C-TOPO-TEXT", 10, f(x), 20, f(y), 30, f(level), 40, f(w / 150), 1, String(level), 50, f(angle),
       72, 1, 11, f(x), 21, f(y), 31, f(level), 73, 2);

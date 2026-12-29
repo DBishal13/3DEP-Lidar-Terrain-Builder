@@ -6,7 +6,7 @@ const SCALES = [10, 20, 30, 40, 50, 60, 100, 200, 300, 400, 500];
 const W = 1224, H = 792, M = 30, BLOCK = 262;
 const INK = [22, 41, 54], LINE = [146, 98, 36], SITE = [164, 18, 105];
 
-export async function toPdf({ title, county, zone, center, frame, size, lines, interval, stats, picture, date }) {
+export async function toPdf({ title, county, zone, center, frame, size, lines, interval, stats, picture, date, outline }) {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: [H, W], compress: true });
   const side = size * frame.cell, boxW = W - 2 * M - BLOCK, boxH = H - 2 * M;
@@ -40,7 +40,9 @@ export async function toPdf({ title, county, zone, center, frame, size, lines, i
     doc.setFillColor(255, 255, 255).circle(x, y, w + 1.5, "F");
     doc.text(t, x - w * Math.cos(a) + 2.4 * Math.sin(a), y + w * Math.sin(a) + 2.4 * Math.cos(a), { angle: s.angle });
   }
-  doc.setDrawColor(...SITE).setLineWidth(1.4).rect(ox, oy, mw, mw);
+  doc.setDrawColor(...SITE).setLineWidth(1.4);
+  if (outline) doc.lines(outline.slice(1).map(([x, y], i) => [(x - outline[i][0]) * k, -(y - outline[i][1]) * k]), X(outline[0][0]), Y(outline[0][1]), [1, 1], "S", true);
+  else doc.rect(ox, oy, mw, mw);
 
   const bx = W - M - BLOCK + 18, bw = BLOCK - 36;
   let y = M + 34;
@@ -54,7 +56,7 @@ export async function toPdf({ title, county, zone, center, frame, size, lines, i
   text(`${center[1].toFixed(6)}, ${center[0].toFixed(6)}`, 10);
   y += 14;
   const rows = [
-    ["Site", `${side.toLocaleString()} x ${side.toLocaleString()} ft (${((side * side) / 43560).toFixed(1)} ac)`],
+    ["Site", outline ? `${stats.acres.toFixed(1)} ac` : `${side.toLocaleString()} x ${side.toLocaleString()} ft (${stats.acres.toFixed(1)} ac)`],
     ["Lowest ground", `${stats.low.toFixed(1)} ft`],
     ["Highest ground", `${stats.high.toFixed(1)} ft`],
     ["Average ground", `${stats.mean.toFixed(1)} ft`],

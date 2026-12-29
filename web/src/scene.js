@@ -12,10 +12,11 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const ease = (t) => 1 - (1 - t) ** 3;
 
 const COMMON = /* glsl */ `
-  uniform sampler2D uGround, uFrom, uTo;
-  uniform float uMix, uScale, uTexel;
+  uniform sampler2D uGround, uSurface, uFrom, uTo;
+  uniform float uMix, uScale, uTexel, uRise;
   varying vec2 vUv;
   float ground(vec2 p) { return texture2D(uGround, p).r; }
+  float top(vec2 p) { return mix(ground(p), texture2D(uSurface, p).r, uRise); }
   float depth(vec2 p) { return mix(texture2D(uFrom, p).r, texture2D(uTo, p).r, uMix); }
 `;
 const WATER_COLOR = /* glsl */ `
@@ -40,18 +41,18 @@ export function createScene(host, { onHover, onTap }) {
   Object.assign(controls, { enableDamping: true, dampingFactor: 0.09, maxPolarAngle: 1.36, minDistance: 18, maxDistance: 330, zoomToCursor: true });
 
   const uniforms = {
-    uGround: { value: null }, uFrom: { value: null }, uTo: { value: null }, uPicture: { value: null },
+    uGround: { value: null }, uSurface: { value: null }, uRise: { value: 0 }, uFrom: { value: null }, uTo: { value: null }, uPicture: { value: null },
     uMix: { value: 1 }, uScale: { value: 1 }, uTexel: { value: 1 }, uShade: { value: 0 }, uTime: { value: 0 }, uBase: { value: -BASE },
   };
   const shader = (vertexShader, fragmentShader, extra) => new THREE.ShaderMaterial({ uniforms, vertexShader: COMMON + vertexShader, fragmentShader: COMMON + fragmentShader, ...extra });
 
   const groundMat = shader(
-    `void main() { vUv = uv; gl_Position = projectionMatrix * viewMatrix * vec4(position.x, ground(uv) * uScale, position.z, 1.); }`,
+    `void main() { vUv = uv; gl_Position = projectionMatrix * viewMatrix * vec4(position.x, top(uv) * uScale, position.z, 1.); }`,
     `uniform sampler2D uPicture; uniform float uShade;
      void main() {
        vec3 c = texture2D(uPicture, vUv).rgb;
        float e = uTexel * 1.5;
-       vec2 g = vec2(ground(vUv + vec2(e, 0.)) - ground(vUv - vec2(e, 0.)), ground(vUv + vec2(0., e)) - ground(vUv - vec2(0., e))) * uScale / (2. * e * ${S}.);
+       vec2 g = vec2(top(vUv + vec2(e, 0.)) - top(vUv - vec2(e, 0.)), top(vUv + vec2(0., e)) - top(vUv - vec2(0., e))) * uScale / (2. * e * ${S}.);
        float light = dot(normalize(vec3(-g.x, 1., -g.y)), normalize(vec3(-.55, .8, -.5)));
        gl_FragColor = vec4(c * mix(1., clamp(light / .74, .55, 1.18), uShade), 1.);
      }`);
@@ -73,7 +74,7 @@ export function createScene(host, { onHover, onTap }) {
     `attribute float rise; varying float vRise; varying float vY; uniform float uBase;
      void main() {
        vUv = uv; vRise = rise;
-       float g = ground(uv) * uScale;
+       float g = ${top ? "ground" : "top"}(uv) * uScale;
        vY = ${top ? "g + depth(uv) * uScale * rise" : "mix(uBase, g, rise)"};
        gl_Position = projectionMatrix * viewMatrix * vec4(position.x, vY, position.z, 1.);
      }`,
@@ -81,7 +82,7 @@ export function createScene(host, { onHover, onTap }) {
       ? `varying float vRise; ${WATER_COLOR} void main() { float d = depth(vUv); if (d < .08) discard; gl_FragColor = vec4(water(d) * .88, .85); }`
       : `varying float vY; uniform float uBase;
          void main() {
-           float down = (ground(vUv) * uScale - vY);
+           float down = (top(vUv) * uScale - vY);
            vec3 c = mix(vec3(.55,.40,.22), vec3(.80,.66,.42), smoothstep(.0, 1.1, down));
            c = mix(c, vec3(.70,.55,.33), step(.5, fract(down * .28)) * .35);
            gl_FragColor = vec4(c * (abs(vUv.x - .5) > .499 ? .86 : 1.), 1.);
@@ -106,7 +107,7 @@ export function createScene(host, { onHover, onTap }) {
 
   const model = new THREE.Group(), marks = new THREE.Group(), drops = [];
   scene.add(model, marks);
-  let site = null, stretch = 1, picked = null, alive = false, dirty = true, tweens = new Set(), raining = null, hasWater = false;
+  let site = null, stretch = 1, picked = null, alive = false, dirty = true, tweens = new Set(), raining = null, hasWater = false, cloud = null;
 
   const texture = (values, n) => {
     const half = new Uint16Array(values.length);
@@ -123,9 +124,10 @@ export function createScene(host, { onHover, onTap }) {
   };
 
   function surface(c, r, wet = true) {
-    const { ground, n, low, depth } = site;
+    const { ground, n, low, depth, surface: roof } = site;
     const i = Math.max(0, Math.min(n - 1, Math.round(r))) * n + Math.max(0, Math.min(n - 1, Math.round(c)));
-    return ((Number.isFinite(ground[i]) ? ground[i] - low : 0) + (wet && depth ? depth[i] : 0)) * uniforms.uScale.value;
+    const bare = (Number.isFinite(ground[i]) ? ground[i] - low : 0) + (wet && depth ? depth[i] : 0);
+    return (roof ? Math.max(bare, roof[i] - low) : bare) * uniforms.uScale.value;
   }
   const spot = (c, r, lift = 0.2) => new THREE.Vector3(((c + 0.5) / site.n - 0.5) * S, surface(c, r) + lift, ((r + 0.5) / site.n - 0.5) * S);
 
@@ -134,7 +136,7 @@ export function createScene(host, { onHover, onTap }) {
     if (!site) return null;
     const b = canvas.getBoundingClientRect(), ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2), camera);
-    const { origin: o, direction: d } = ray.ray, top = (site.high - site.low + 12) * uniforms.uScale.value;
+    const { origin: o, direction: d } = ray.ray, top = (Math.max(site.high, site.roof ?? 0) - site.low + 12) * uniforms.uScale.value;
     let near = 0, far = 2000;
     for (const [p, v, lo, hi] of [[o.x, d.x, -S / 2, S / 2], [o.y, d.y, -BASE, top], [o.z, d.z, -S / 2, S / 2]]) {
       const a = (lo - p) / v, z = (hi - p) / v;
@@ -169,6 +171,7 @@ export function createScene(host, { onHover, onTap }) {
 
   function rebuildMarks() {
     for (const d of drops) layDrop(d);
+    if (site.outline) api.setOutline(site.outline);
     if (site.section) api.setSection(...site.section);
     if (site.pin) pin.position.copy(spot(...site.pin, 0));
     if (picked) cursor.position.copy(spot(picked.c, picked.r, 0.3));
@@ -262,10 +265,14 @@ export function createScene(host, { onHover, onTap }) {
       model.children.slice().forEach(discard);
       drops.splice(0).forEach((d) => discard(d.group));
       api.setSection(null);
+      api.setPoints(null);
+      api.setOutline(null);
       site = { ...next, depth: null };
-      const { ground, n, low } = site, seg = Math.min(n - 1, 420);
-      for (const k of ["uGround", "uFrom", "uTo"]) uniforms[k].value?.dispose();
+      const { ground, n, low } = site, seg = Math.min(n - 1, 560);
+      for (const k of ["uGround", "uSurface", "uFrom", "uTo"]) uniforms[k].value?.dispose();
       uniforms.uGround.value = texture(ground.map((v) => (Number.isFinite(v) ? v - low : 0)), n);
+      uniforms.uSurface.value = texture(new Float32Array(1), 1);
+      uniforms.uRise.value = 0;
       uniforms.uFrom.value = texture(new Float32Array(n * n), n);
       uniforms.uTo.value = texture(new Float32Array(n * n), n);
       uniforms.uTexel.value = 1 / n;
@@ -316,6 +323,51 @@ export function createScene(host, { onHover, onTap }) {
       t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 8;
       uniforms.uPicture.value = t;
       uniforms.uShade.value = isPhoto ? 0.8 : 0;
+      dirty = true;
+    },
+    /** Raise buildings and trees out of the ground (a grid of heights), or lower them again. */
+    setSurface(roof) {
+      const from = uniforms.uRise.value;
+      if (roof) {
+        uniforms.uSurface.value.dispose();
+        uniforms.uSurface.value = texture(roof.map((v) => v - site.low), site.n);
+        site.roof = roof.reduce((a, b) => Math.max(a, b), 0);
+      } else site.roof = null;
+      site.surface = roof;
+      tween(900, (t) => (uniforms.uRise.value = from + ((roof ? 1 : 0) - from) * ease(t)));
+      rebuildMarks();
+    },
+    /** p: { x, y, z } in feet from the north-west corner, rgb: a colour per point. */
+    setPoints(p, rgb) {
+      if (cloud) { discard(cloud); cloud = null; dirty = true; }
+      if (!p) return;
+      const side = site.n * site.cell, pos = new Float32Array(p.x.length * 3);
+      for (let i = 0; i < p.x.length; i++) pos.set([(p.x[i] / side - 0.5) * S, p.z[i] - site.low, (p.y[i] / side - 0.5) * S], i * 3);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      g.setAttribute("tint", new THREE.BufferAttribute(rgb, 3, true));
+      cloud = new THREE.Points(g, new THREE.ShaderMaterial({
+        uniforms: { uScale: uniforms.uScale, uSize: { value: 0.0011 * renderer.getPixelRatio() * Math.min(2.2, Math.max(0.7, 900 / Math.sqrt(p.x.length))) } },
+        vertexShader: `attribute vec3 tint; varying vec3 vTint; uniform float uScale, uSize; void main() { vTint = tint; vec4 m = viewMatrix * vec4(position.x, position.y * uScale + .12, position.z, 1.); gl_Position = projectionMatrix * m; gl_PointSize = max(1.5, uSize * 460000. / -m.z); }`,
+        fragmentShader: `varying vec3 vTint; void main() { if (length(gl_PointCoord - .5) > .5) discard; gl_FragColor = vec4(vTint, 1.); }`,
+      }));
+      cloud.frustumCulled = false;
+      scene.add(cloud);
+      dirty = true;
+    },
+    /** ring: the site boundary in cells. */
+    setOutline(ring) {
+      if (api.edge) discard(api.edge);
+      api.edge = null;
+      if (site) site.outline = ring;
+      if (!ring) return;
+      const pts = [], n = ring.length;
+      for (let i = 0; i < n; i++) {
+        const [a, b] = [ring[i], ring[(i + 1) % n]], k = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 3));
+        for (let j = 0; j < k; j++) pts.push(spot(a[0] + ((b[0] - a[0]) * j) / k, a[1] + ((b[1] - a[1]) * j) / k, 0.3));
+      }
+      pts.push(pts[0].clone());
+      marks.add((api.edge = line(pts, 0xa41269, 3.5, 5)));
       dirty = true;
     },
     /** image: north-up square, `reach` site-widths across. null takes it away. */
