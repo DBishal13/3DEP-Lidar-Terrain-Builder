@@ -33,20 +33,27 @@ export async function readBoundary(file) {
   return { ring: a[0] === b[0] && a[1] === b[1] ? ring.slice(0, -1) : ring, others: found.length - 1 };
 }
 
-/** 1 for grid cells whose centre is inside ring (site coordinates). */
-export function maskOf(ring, frame, n) {
-  const out = new Uint8Array(n * n);
-  for (let r = 0; r < n; r++) {
-    const y = frame.y1 - (r + 0.5) * frame.cell, cuts = [];
+/** 1 for grid cells whose centre is inside the rings (site coordinates; a ring inside another is a hole). */
+export function cellsIn(rings, frame, n) {
+  const out = new Uint8Array(n * n), crossings = Array.from({ length: n }, () => []);
+  const rowAt = (y) => (frame.y1 - y) / frame.cell - 0.5;
+  for (const ring of rings)
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
       const [xi, yi] = ring[i], [xj, yj] = ring[j];
-      if (yi > y !== yj > y) cuts.push(((xj - xi) * (y - yi)) / (yj - yi) + xi);
+      if (yi === yj) continue;
+      const a = rowAt(Math.max(yi, yj)), b = rowAt(Math.min(yi, yj));
+      for (let r = Math.max(0, Math.floor(a)); r <= Math.min(n - 1, Math.ceil(b)); r++) {
+        const y = frame.y1 - (r + 0.5) * frame.cell;
+        if (yi > y !== yj > y) crossings[r].push(((xj - xi) * (y - yi)) / (yj - yi) + xi);
+      }
     }
+  crossings.forEach((cuts, r) => {
     cuts.sort((a, b) => a - b);
     for (let k = 0; k + 1 < cuts.length; k += 2) {
       const from = Math.max(0, Math.ceil((cuts[k] - frame.x0) / frame.cell - 0.5)), to = Math.min(n - 1, Math.floor((cuts[k + 1] - frame.x0) / frame.cell - 0.5));
       for (let c = from; c <= to; c++) out[r * n + c] = 1;
     }
-  }
+  });
   return out;
 }
+export const maskOf = (ring, frame, n) => cellsIn([ring], frame, n);

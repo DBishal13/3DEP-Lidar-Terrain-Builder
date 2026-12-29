@@ -61,9 +61,9 @@ export async function toPdf({ title, county, zone, center, frame, size, lines, i
     ["Highest ground", `${stats.high.toFixed(1)} ft`],
     ["Average ground", `${stats.mean.toFixed(1)} ft`],
     ["Contour interval", `${interval} ft`],
-    ["Rain shown", stats.inches ? `${stats.inches} in, ${Math.round(stats.runoff * 100)}% runoff` : "None"],
+    stats.toLevel ? ["Water shown", "FEMA flood level"] : ["Rain shown", stats.inches ? `${stats.inches} in, ${Math.round(stats.runoff * 100)}% runoff` : "None"],
   ];
-  if (stats.inches) rows.push(["Ground ponded", `${stats.wetAcres.toFixed(2)} ac (${Math.round(stats.wetShare * 100)}%)`], ["Deepest ponding", `${stats.deepest.toFixed(1)} ft`]);
+  if (stats.inches || stats.toLevel) rows.push(["Ground ponded", `${stats.wetAcres.toFixed(2)} ac (${Math.round(stats.wetShare * 100)}%)`], ["Deepest ponding", `${stats.deepest.toFixed(1)} ft`]);
   doc.setLineWidth(0.4).setDrawColor(...INK);
   for (const [a, b] of rows) {
     doc.line(bx, y - 12, bx + bw, y - 12);
